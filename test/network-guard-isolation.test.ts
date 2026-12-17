@@ -1,8 +1,9 @@
 import { readFileSync } from "node:fs";
 import { networkInterfaces, platform } from "node:os";
 import { expect, it } from "vitest";
+import { isolatedLinuxProcfs, kernelIpv6Unavailable } from "./helpers/network-isolation.js";
 
-it("PAR-1038: the hosted full suite has only loopback interfaces and runs as a normal user", () => {
+it("The hosted full suite has only loopback interfaces and runs as a normal user", async () => {
   const interfaces = Object.values(networkInterfaces()).flat().filter((address) => address !== undefined);
   expect(interfaces.some((address) => address.internal && address.address === "127.0.0.1")).toBe(true);
   if ((process.env.GITHUB_ACTIONS === "true" && platform() === "linux")
@@ -11,10 +12,11 @@ it("PAR-1038: the hosted full suite has only loopback interfaces and runs as a n
     if (platform() === "linux") {
       // proc exposes this process's network namespace; inherited sysfs can still describe
       // the namespace in which it was mounted before unshare.
-      const devices = readFileSync("/proc/self/net/dev", "utf8").split("\n").slice(2)
-        .filter((line) => line.includes(":"))
-        .map((line) => line.slice(0, line.indexOf(":")).trim()).sort();
-      expect(devices).toEqual(["lo"]);
+      expect(await isolatedLinuxProcfs(
+        (path) => readFileSync(path, "utf8"),
+        interfaces.some((address) => address.family === "IPv6"),
+        kernelIpv6Unavailable,
+      )).toBe(true);
     }
     expect(process.getuid?.()).not.toBe(0);
   }

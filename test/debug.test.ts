@@ -16,7 +16,7 @@ import { fetchUrl, PRIMARY_DOC_MAX_BYTES } from "../src/fetcher.js";
 import { stubPublicDns } from "./helpers/public-dns.js";
 
 /**
- * PAR-652 item 7b — `VIBECTX_DEBUG=1`. The point of the feature is that a 404, a timeout
+ * `VIBECTX_DEBUG=1`. The point of the feature is that a 404, a timeout
  * and a DNS failure stop looking identical, so the tests below assert exactly that: the
  * three produce three different `reason=` values, while the OUTCOME each caller sees is
  * still the same `miss` it was before.
@@ -68,7 +68,7 @@ describe("debugEnabled", () => {
 
 describe("debugField", () => {
   it("strips control and bidi characters — a debug line must not drive a terminal", () => {
-    expect(debugField("https://x/[2Ka‮b")).toBe("https://x/[2Kab");
+    expect(debugField("https://x/[2Ka‮b")).toBe("https://x/ab");
   });
 
   it("quotes a value containing whitespace, and clips a long one", () => {
@@ -99,7 +99,7 @@ describe("fetchUrl diagnostics: a 404, a timeout and a DNS failure are three dif
   it("a 404 logs reason=http-status with the status, and still returns miss", async () => {
     process.env.VIBECTX_DEBUG = "1";
     vi.stubGlobal("fetch", vi.fn(async () => new Response("nope", { status: 404 })));
-    // A16/PAR-725: httpStatus is now carried on the outcome too, not just the debug line.
+    // httpStatus is carried on the outcome too, not just the debug line.
     expect(await fetchOnce()).toEqual({ status: "miss", httpStatus: 404 });
     expect(loggedReason()).toBe("http-status");
     expect(lines.join("")).toContain("status=404");
@@ -138,7 +138,7 @@ describe("fetchUrl diagnostics: a 404, a timeout and a DNS failure are three dif
     expect(loggedReason()).toBe("empty-body");
   });
 
-  it("PAR-843: an HTML doctype past the OLD 500-char prefix window is still detected, because a real HTML page's own doctype/tag is at the very START of the body, within the new leading-256-char window", async () => {
+  it("an HTML doctype past the OLD 500-char prefix window is still detected, because a real HTML page's own doctype/tag is at the very START of the body, within the new leading-256-char window", async () => {
     process.env.VIBECTX_DEBUG = "1";
     const padding = "x".repeat(600); // would have pushed the marker past the OLD 500-char window
     const body = `<html><head><!-- ${padding} --></head><body><!doctype html><h1>error</h1></body></html>`;
@@ -148,11 +148,11 @@ describe("fetchUrl diagnostics: a 404, a timeout and a DNS failure are three dif
     expect(loggedReason()).toBe("html-not-text");
   });
 
-  it("PAR-843 (code-reviewer round 2, BLOCKING — the required regression test): a real markdown document whose body QUOTES a doctype well past the start (a fenced code example) is served NORMALLY, not refused", async () => {
-    // This is the exact failure the whole-body-scan version of the fix would have caused:
+  it("a real markdown document whose body QUOTES a doctype well past the start (a fenced code example) is served NORMALLY, not refused", async () => {
+    // This is the exact failure a whole-body scan would cause:
     // several shipped defaults' first candidate is a full llms-full.txt dump, and real
     // documentation for a web framework can legitimately show `<!doctype html>` in a code
-    // sample. The fix now checks only the body's own LEADING portion, so this is untouched.
+    // sample. The check covers only the body's own LEADING portion, so this is untouched.
     process.env.VIBECTX_DEBUG = "1";
     const body = [
       "# Astro — Basic HTML templating",
@@ -176,21 +176,21 @@ describe("fetchUrl diagnostics: a 404, a timeout and a DNS failure are three dif
     expect(lines.some((l) => l.includes("html-not-text"))).toBe(false);
   });
 
-  it("PAR-843: leading whitespace before the doctype/tag does not defeat the check (trimStart)", async () => {
+  it("leading whitespace before the doctype/tag does not defeat the check (trimStart)", async () => {
     process.env.VIBECTX_DEBUG = "1";
     vi.stubGlobal("fetch", vi.fn(async () => new Response("\n\n  <!doctype html><html>padded</html>", { status: 200, headers: { "content-type": "text/plain" } })));
     expect(await fetchOnce()).toEqual({ status: "miss", failureKind: "html-response" });
     expect(loggedReason()).toBe("html-not-text");
   });
 
-  it("PAR-843: an HTML page with no doctype at all, just a leading <html> tag, is still caught", async () => {
+  it("an HTML page with no doctype at all, just a leading <html> tag, is still caught", async () => {
     process.env.VIBECTX_DEBUG = "1";
     vi.stubGlobal("fetch", vi.fn(async () => new Response("<html><body>no doctype, still html</body></html>", { status: 200, headers: { "content-type": "text/plain" } })));
     expect(await fetchOnce()).toEqual({ status: "miss", failureKind: "html-response" });
     expect(loggedReason()).toBe("html-not-text");
   });
 
-  it("PAR-843: a .md-suffixed URL is no longer exempt — real HTML content at a .md URL is refused, not cached as a document", async () => {
+  it("a .md-suffixed URL is no longer exempt — real HTML content at a .md URL is refused, not cached as a document", async () => {
     process.env.VIBECTX_DEBUG = "1";
     vi.stubGlobal(
       "fetch",
@@ -201,14 +201,14 @@ describe("fetchUrl diagnostics: a 404, a timeout and a DNS failure are three dif
     expect(loggedReason()).toBe("html-not-text");
   });
 
-  it("PAR-843: the check no longer depends on a declared text/html content-type either — a mislabelled HTML body is still caught", async () => {
+  it("the check no longer depends on a declared text/html content-type either — a mislabelled HTML body is still caught", async () => {
     process.env.VIBECTX_DEBUG = "1";
     vi.stubGlobal("fetch", vi.fn(async () => new Response("<!doctype html><html>mislabelled</html>", { status: 200, headers: { "content-type": "text/plain" } })));
     expect(await fetchOnce()).toEqual({ status: "miss", failureKind: "html-response" });
     expect(loggedReason()).toBe("html-not-text");
   });
 
-  it("PAR-789: an unsolicited 304 (no If-None-Match sent, since nothing is cached) logs reason=not-modified-uncached, and the outcome is still not-modified", async () => {
+  it("an unsolicited 304 (no If-None-Match sent, since nothing is cached) logs reason=not-modified-uncached, and the outcome is still not-modified", async () => {
     process.env.VIBECTX_DEBUG = "1";
     vi.stubGlobal("fetch", vi.fn(async () => new Response(null, { status: 304 })));
     // fetchOnce() never passes an `etag` — the exact "uncached candidate" shape.
@@ -216,7 +216,7 @@ describe("fetchUrl diagnostics: a 404, a timeout and a DNS failure are three dif
     expect(loggedReason()).toBe("not-modified-uncached");
   });
 
-  it("PAR-789: a 304 answered to a REAL If-None-Match (a real revalidation) logs nothing — only the unsolicited case is diagnostic-worthy", async () => {
+  it("a 304 answered to a REAL If-None-Match (a real revalidation) logs nothing — only the unsolicited case is diagnostic-worthy", async () => {
     process.env.VIBECTX_DEBUG = "1";
     vi.stubGlobal("fetch", vi.fn(async () => new Response(null, { status: 304 })));
     expect(await fetchUrl(URL_UNDER_TEST, { maxBytes: PRIMARY_DOC_MAX_BYTES, etag: '"abc123"' })).toEqual({
@@ -226,7 +226,7 @@ describe("fetchUrl diagnostics: a 404, a timeout and a DNS failure are three dif
     expect(lines.some((l) => l.includes("fetch.miss"))).toBe(false);
   });
 
-  it("PAR-789: a 304 response's body is cancelled, matching every other early return in fetchUrl", async () => {
+  it("a 304 response's body is cancelled, matching every other early return in fetchUrl", async () => {
     // The real `Response` constructor refuses a body on a null-body status (304) — this
     // fakes only the shape `fetchUrl` actually reads before its 304 branch (status/url/body),
     // to prove `res.body.cancel()` is called even though a spec-conforming 304 never truly
@@ -254,10 +254,10 @@ describe("fetchUrl diagnostics: a 404, a timeout and a DNS failure are three dif
 });
 
 /**
- * PAR-652c review R4. README promised "every fetch failure" a line, and the two outcomes a
+ * README promises "every fetch failure" a line, and the two outcomes a
  * user is most likely to need explained — the SSRF guard refusing a redirect, and a document
- * over the byte cap — returned silently. From the outside they are indistinguishable from a
- * 404: the library simply is not cached. These cases pin one line per refusal and per
+ * over the byte cap — would otherwise return silently. From the outside they are
+ * indistinguishable from a 404: the library simply is not cached. These cases pin one line per refusal and per
  * over-size, and pin that the OUTCOME each caller sees is byte-for-byte what it always was.
  */
 describe("fetchUrl diagnostics: a refusal and an over-size document each get their own line", () => {
@@ -301,7 +301,7 @@ describe("fetchUrl diagnostics: a refusal and an over-size document each get the
     expect(reasonOf("fetch.refused")).toBe("link-policy");
   });
 
-  /** PAR-851 — the resolved-address check's own diagnostic line, naming the resolved address
+  /** The resolved-address check's own diagnostic line, naming the resolved address
    *  in `detail=` (not merely a bare refusal with no clue why). */
   it("a hostname that resolves privately logs fetch.refused reason=resolved-address, naming the address", async () => {
     process.env.VIBECTX_DEBUG = "1";
@@ -314,7 +314,7 @@ describe("fetchUrl diagnostics: a refusal and an over-size document each get the
     expect(spy).not.toHaveBeenCalled();
   });
 
-  /** PAR-853 — the whole-operation deadline's own diagnostic line, distinct from the ordinary
+  /** The whole-operation deadline's own diagnostic line, distinct from the ordinary
    *  per-hop `timeout` reason: this fires BETWEEN candidates, before a request even starts. */
   it("the whole-operation deadline logs fetch.miss reason=operation-deadline", async () => {
     process.env.VIBECTX_DEBUG = "1";
@@ -366,8 +366,8 @@ describe("fetchUrl diagnostics: a refusal and an over-size document each get the
 });
 
 /**
- * PAR-652c schema K2. The README enumerated nine `reason` values while the type union
- * exported ten — `aborted` was in the code and in no document. Prose and a type do not stay
+ * The README and the exported type union can drift apart (an exported `reason` such as
+ * `aborted` can sit in the code and in no document). Prose and a type do not stay
  * in step by good intentions, so this is the mechanism: one exported list, and a test that
  * reads the README and refuses a drift in either direction.
  */
@@ -412,13 +412,13 @@ describe("the documented reason vocabulary is the shipped one", () => {
     }
   });
 
-  /** PAR-853 — `aborted` is genuinely reachable now: an MCP client's own cancellation
+  /** `aborted` is genuinely reachable: an MCP client's own cancellation
    *  (`server.ts`'s `extra.signal`, threaded into `getLibraryDoc`) is a plain `AbortController`
    *  abort with no custom reason, which produces exactly this generic `AbortError` shape — see
    *  `test/server.test.ts`'s own end-to-end cancellation test for the live case. Unit-tested
    *  here at `classifyFetchError`'s own level regardless of which caller currently exercises
    *  it, matching this function's own doc comment. */
-  it("`aborted` is classified — reachable via caller cancellation (PAR-853), not merely a future-proofing branch", () => {
+  it("`aborted` is classified — reachable via caller cancellation, not merely a future-proofing branch", () => {
     const e = new Error("This operation was aborted");
     e.name = "AbortError";
     expect(classifyFetchError(e)).toEqual({ reason: "aborted", message: "This operation was aborted" });
@@ -434,15 +434,15 @@ describe("debugEvent", () => {
 });
 
 /**
- * PAR-652b — the additive claim, enforced instead of asserted.
+ * The additive claim, enforced instead of asserted.
  *
  * `debug.ts` and `fetcher.ts:107` both say a diagnostic can never change a return value.
- * The security gate measured that it could: with `VIBECTX_DEBUG=1` and a `process.stderr.write`
+ * Without a guard it could: with `VIBECTX_DEBUG=1` and a `process.stderr.write`
  * that throws (a closed or full stderr — a piped MCP client that went away), the `debugEvent`
- * in `fetchUrl`'s catch block threw out of the catch block, so a DNS failure came back as an
- * exception instead of `{ status: "miss" }`.
+ * in `fetchUrl`'s catch block would throw out of the catch block, so a DNS failure would come
+ * back as an exception instead of `{ status: "miss" }`.
  *
- * The fix is in `debugEvent` itself rather than at that one call site: it is the only place
+ * The guard is in `debugEvent` itself rather than at that one call site: it is the only place
  * that makes EVERY caller safe, present and future, and "diagnostics that can alter behaviour
  * are not diagnostics" is a property of the diagnostic, not of who calls it.
  */

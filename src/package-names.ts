@@ -1,14 +1,13 @@
 /**
- * Package-name validation for the resolver (PAR-655). Names come from agents and
+ * Package-name validation for the resolver. Names come from agents and
  * the command line and are interpolated into registry URLs, so anything that is
  * not a plausible package name is refused before any network call.
  */
 
-// PAR-822 (security-audit #1-ranked finding) — exported so `resolve.ts` and `registry.ts` can
-// bound and clip a caller-supplied `library`/`name` argument (an MCP tool argument, echoed
-// into response text on a resolution failure) with the SAME constant this file already uses
-// to validate a real package name's length, mirroring `MAX_VERSION_LENGTH`'s own precedent
-// (A11/PAR-724) for the identical defect class on the `version` field. Since L-33 this is the
+// Exported so `resolve.ts` and `registry.ts` can bound and clip a caller-supplied
+// `library`/`name` argument (an MCP tool argument, echoed into response text on a resolution
+// failure) with the SAME constant this file already uses to validate a real package name's
+// length, mirroring `MAX_VERSION_LENGTH`'s role for the `version` field. This is the
 // one place the 214 bound is written; `search.ts`, `activity-log.ts`, `search-index.ts` and
 // `project-store.ts` import it.
 export const MAX_NAME_LENGTH = 214;
@@ -53,7 +52,7 @@ export function packageNameError(name: string): string | undefined {
 /** Longest `version` any caller trusts — matches VERSION_SHAPE's own cap. */
 export const MAX_VERSION_LENGTH = 128;
 
-/** A11/PAR-724 (security-architect finding S-1/S-2) — the ONE shape a version/ref is trusted
+/** The ONE shape a version/ref is trusted
  *  in, shared by every module that either builds a URL from one (`resolve.ts`'s
  *  `versionReadmeCandidates`/`metadataUrlFor`) or captures one out of an untrusted file
  *  (`project-deps.ts`'s manifest version parsers): alphanumeric first, then letters, digits,
@@ -61,8 +60,8 @@ export const MAX_VERSION_LENGTH = 128;
  *  can ever appear in a shape-valid version — the property that makes both a forged response
  *  line (needs a newline) and a path escape out of a GitHub `refs/tags/<tag>/` URL (needs a
  *  `/` or a bare `..` segment) structurally impossible, not merely encoded or cleaned away
- *  after the fact. One definition (D-48's lesson: a shared fact belongs in exactly one place,
- *  every caller uses it, never a local variant) rather than one regex per module that happens
+ *  after the fact. One definition (a shared fact belongs in exactly one place, every caller
+ *  uses it, never a local variant) rather than one regex per module that happens
  *  to agree today. */
 export const VERSION_SHAPE = /^[A-Za-z0-9][A-Za-z0-9.+_-]{0,127}$/;
 

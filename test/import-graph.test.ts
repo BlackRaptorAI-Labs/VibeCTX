@@ -7,7 +7,7 @@ import { listLibrariesText } from "../src/list-libraries.js";
 import type { Registry } from "../src/registry.js";
 
 /**
- * A8 / PAR-721 done-when: an import-graph test asserting BOTH
+ * An import-graph test asserting BOTH
  *   (a) list-libraries.ts does NOT transitively reach fetcher.ts
  *   (b) retrieval.ts does NOT reach config.ts or project-deps.ts
  *
@@ -19,7 +19,7 @@ import type { Registry } from "../src/registry.js";
  * unmarked `import { T } from "./d.js"` when T is used only as a type -- broader than the
  * syntactic rule -- so this parser can report an edge tsc would actually erase. That is a
  * known, accepted imprecision (see the fixture test below), not a bug: it can only ever
- * OVER-report edges, never hide a real one, so a passing done-when here is never a false
+ * OVER-report edges, never hide a real one, so a passing boundary test here is never a false
  * negative on either (a) or (b).
  *
  * It parses src/*.{ts,js} on disk, never dist/*.js: `npm test` is `vitest run`, which builds
@@ -265,23 +265,23 @@ function reaches(graph: Pick<Graph, "edges">, from: string, to: string): boolean
 // just floored, in the "exact measured edge count" test directly below this constant -- so
 // `npx vitest run test/import-graph.test.ts` IS the command that reproduces this figure, run
 // against this exact file, every time. 36 src/*.{ts,js} files on disk, 36 graph nodes, 136 unique
-// runtime edges, zero unresolved specifiers, at this branch's tree as of this commit
-// (A19/PAR-728, code-reviewer round 1, N1 — restated once here instead of leaving a reader to
-// walk every `+N` paragraph below back to the head figure by hand).
+// runtime edges, zero unresolved specifiers, at the tree where this baseline was taken
+// (restated once here instead of leaving a reader to walk every `+N` paragraph below back to
+// the head figure by hand).
 // Two independent deltas land on this merge, from a shared prior base of 33 nodes / 110
-// edges: (D-71, PAR-749) `src/cache-meta.ts` is a new 34th file, and both `src/cache.ts` and
+// edges: `src/cache-meta.ts` is a new 34th file, and both `src/cache.ts` and
 // `src/cache-evict.ts` gained one new value-import edge into it (+1 node, +2 edges);
-// (D-48, A7/PAR-720) `src/debug.ts` and `src/resolved-store.ts` each gained one new
+// `src/debug.ts` and `src/resolved-store.ts` each gained one new
 // value-import edge to `src/text.ts`, switching their inline control/bidi regex to the shared
 // `stripControlBidi` (+0 nodes, +2 edges). 110 + 2 + 2 = 114, matching the re-measured figure
 // -- re-measured on the merged tree, not summed by hand, because two deltas landing on the
 // same file is exactly the case a by-hand sum gets wrong.
 // Cross-checked by a second, independent route: counting every relative `from "./…"`
-// specifier site by hand across src/ (136, was 127 before A20/PAR-729's activity-log.ts:
+// specifier site by hand across src/ (136, was 127 before activity-log.ts:
 // its own 5 relative imports -- ./atomic-store.js, ./cache.js, ./link-policy.js,
 // ./limits.js, ./text.js -- plus one new edge INTO it from each of get-docs.ts, search.ts,
 // resolve.ts, refresh.ts and cli.ts, all runtime value imports, none a repeat of an
-// existing edge (net +10); then -1 at PAR-792 (activity-log hardening), which replaced
+// existing edge (net +10); then -1 from activity-log hardening, which replaced
 // activity-log.ts's `sanitizeRemoteUrl` import from ./link-policy.js with a self-contained
 // shape-only validator, dropping that one edge and leaving activity-log.ts with 4 relative
 // imports, not 5), minus whole-statement `import type`/`export type` relative imports (9 by
@@ -290,19 +290,19 @@ function reaches(graph: Pick<Graph, "edges">, from: string, to: string): boolean
 // same file), before de-duplicating a handful of files that import the same module twice
 // (resolve->limits, autowarm->autowarm-status, doctor->source-kind, fetcher->link-policy)
 // -- lands on the same figure. EDGE_COUNT_FLOOR exists SEPARATELY from the exact-count
-// assertion: it is what the two `reaches()`-based done-when tests further down implicitly
+// assertion: it is what the two `reaches()`-based boundary tests further down implicitly
 // rely on staying well above zero, set with real margin under the exact count so an
 // unrelated future file addition cannot trip it, while staying close enough to still catch a
 // real regression -- 0 edges with 34 nodes is the vacuous "resolver silently drops everything"
 // failure mode this whole non-vacuity block exists to catch, and a floor of merely "greater
 // than zero" would not.
-// A11/PAR-724 (security-architect round 1, S-1/S-2): +2 — two genuine new dependencies,
+// +2 — two genuine new dependencies,
 // verified against `graph.edgeList` before updating this constant, not merely to make the test
 // pass: resolve.ts -> text.ts (clipText, to clean/clip `version` before it can reach a
 // rendered response) and server.ts -> package-names.ts (MAX_VERSION_LENGTH, to bound the
 // version schema param) — on top of whatever this constant already was from origin/main at
-// merge time (PAR-776/778's own edges); see git history for the running total.
-// A19/PAR-728: +6 — a new file, doctor-store.ts, persists doctor's verdict; verified against
+// merge time; see git history for the running total.
+// +6 — a new file, doctor-store.ts, persists doctor's verdict; verified against
 // `graph.edgeList`, not merely to make the test pass. Three edges OUT of it (doctor-store.ts ->
 // atomic-store.js for writeAtomic/newerSchemaVersion, -> cache.js for cacheRoot, -> text.js for
 // clipText) and three edges IN (doctor.ts -> doctor-store.js to persist a run's verdicts,
@@ -311,80 +311,85 @@ function reaches(graph: Pick<Graph, "edges">, from: string, to: string): boolean
 // whole-statement type import (excluded, same rule as warm.ts's own type-only import above),
 // and doctor.ts's `type EvictionSummary` addition rides an EXISTING runtime import statement
 // into a module (cache-evict.js) doctor.ts already had a live edge to, so neither adds one.
-// A19/PAR-728 review-fix round (code-reviewer/security-architect round 1 findings): +3 —
+// +3 —
 // verified against `graph.edgeList`. doctor-store.ts -> cache-meta.js (the now-exported
-// `ISO_INSTANT`, reused rather than a third local copy of the same shape check, S-3a) and ->
-// limits.js (`MAX_DOCTOR_VERDICTS`, S-3b) are two new edges OUT of the same new file counted
+// `ISO_INSTANT`, reused rather than a third local copy of the same shape check) and ->
+// limits.js (`MAX_DOCTOR_VERDICTS`) are two new edges OUT of the same new file counted
 // above; doctor.ts -> text.js (`cleanText`, to render a `notes[]` failure line the same way
-// `formatWarmTable` already does, B2/S-2) is a new edge doctor.ts did not have before (its
+// `formatWarmTable` already does) is a new edge doctor.ts did not have before (its
 // existing edges into `source-kind.js`/`cache-evict.js`/`doctor-store.js` are unrelated
 // modules). cli.ts's `runDoctorCli` change (passing `io.stderr` as `warn`) adds an argument to
 // an existing call, not a new import — no edge.
-// Phase 4 (PAR-815/PAR-806/PAR-817, URL privacy) — +6, verified against `graph.edgeList`, not
+// URL privacy — +6, verified against `graph.edgeList`, not
 // merely to make the test pass: six files gained a brand-new edge to `link-policy.js` for the
-// consolidated `redactUrlForDisplay` (PAR-817) — `retrieval.ts`, `activity-log.ts`,
+// consolidated `redactUrlForDisplay` — `retrieval.ts`, `activity-log.ts`,
 // `get-docs.ts`, `refresh.ts`, `search.ts` and `doctor.ts` did not import anything from
-// `link-policy.js` before this phase. Five OTHER files (`resolve.ts`, `project-store.ts`,
+// `link-policy.js` before that change. Five OTHER files (`resolve.ts`, `project-store.ts`,
 // `search-index.ts`, `cache.ts`, `cache-meta.ts`) already had a live edge to `link-policy.js`
 // (`sanitizeRemoteUrl` or `derivedAllowedHosts`) and gained the new import as an additional
 // named symbol on the SAME existing statement — no new edge, by this graph's own per-file-pair
 // counting rule.
-// Phase 5 (PAR-851, egress and bounds) — +2, verified against `graph.edgeList`: one brand-new
+// Egress and bounds — +2, verified against `graph.edgeList`: one brand-new
 // file, `address-policy.ts` (the resolved-address / DNS-rebinding check), reached by exactly one
 // new edge (fetcher.ts -> address-policy.js, `checkResolvedAddress`); and one new edge from an
 // EXISTING file to an existing one (fetcher.ts -> concurrency.js, the new `Semaphore` — fetcher.ts
-// had no prior edge to concurrency.js). Every other Phase 5 change (registry.ts's/link-policy.ts's
+// had no prior edge to concurrency.js). Every other egress-and-bounds change (registry.ts's/link-policy.ts's
 // new `allowInternalHosts` field, config.ts's `MAX_URLS_PER_CONFIG_ENTRY`, get-docs.ts's
 // `MAX_TOPIC_CHARS`, server.ts's import of it, limits.ts's `MAX_ACTIVITY_FILE_BYTES`,
 // activity-log.ts's read-path hardening) either added a symbol to an ALREADY-live import
 // statement between two files that already had an edge, or stayed within one file — no new edge
 // either way, by this graph's own per-file-pair counting rule.
-// Phase 6 (PAR-787, cache library-name identity) — +2, verified against `graph.edgeList`: two
+// Cache library-name identity — +2, verified against `graph.edgeList`: two
 // EXISTING files, `cache.ts` and `cache-meta.ts`, each gained a brand-new edge to `package-names.js`
 // (`MAX_NAME_LENGTH`, bounding the new `CacheMeta.library` field) — neither file had a prior edge
-// to `package-names.js`. No other Phase 6 change added or removed an edge: `registry.ts`'s new
+// to `package-names.js`. No other library-name-identity change added or removed an edge: `registry.ts`'s new
 // `replaces` field and `config.ts`'s new `ecosystem`/`replaces` schema entries are new symbols on
 // files that already had a live edge to each other (registry.ts <-> config.ts), and
 // `resolved-store.ts`'s new use of `normalisePyPiName` is a new named symbol on its ALREADY-live
 // import statement from `package-names.js` (it already imported `npmNameError`/`pypiNameError`
 // from there) — no new edge either way, by this graph's own per-file-pair counting rule.
-// Phase 9 (PAR-799) — +1, verified against `graph.edgeList`: one brand-new edge, doctor.ts ->
+// +1, verified against `graph.edgeList`: one brand-new edge, doctor.ts ->
 // activity-log.js (`activityLogPath`, `shouldLog` — the new `activityLog` status line on
 // `DoctorReport`). doctor.ts had no prior edge to activity-log.js.
-// Phase B — +4, verified against `graph.edgeList`: activity-log.ts, project-store.ts and
+// +4, verified against `graph.edgeList`: activity-log.ts, project-store.ts and
 // search-index.ts each import cache-meta.ts's shared ISO_INSTANT validator, and config.ts imports
 // package-names.ts's MAX_NAME_LENGTH to cap untrusted config entry names. These are four new
 // file-pair edges, replacing three duplicated persisted-store timestamp declarations and adding
 // the shared config-name bound.
-// PAR-869: registry.ts and resolve.ts now import retrieval.ts's existing fence primitive
+// registry.ts and resolve.ts import retrieval.ts's existing fence primitive
 // through fenceEchoedIdentifier. Both are new file-pair runtime edges (+2).
-// PAR-861: CLI JSON's explicit path opt-in imports cache.ts (+1 new edge).
-// PAR-989 adds resolve.ts -> cache.ts for MCP-only cache-path redaction.
-// PAR-1000 adds refresh.ts and warm.ts -> update-guidance.ts (+2 runtime edges).
-// PAR-998 adds cli.ts → package-names.ts and cli.ts → text.ts for bounded unknown-command echo.
-// PAR-1002 adds server.ts → fetcher.ts for consent-aware background revalidation.
-// PAR-1008 adds cli.ts → version.ts and server.ts → update-check.ts.
-// PAR-1033 adds doctor.ts -> retrieval.ts, config.ts -> limits.ts and get-docs.ts -> limits.ts.
-// PAR-1042 adds search -> limits for the shared direct-call token guard.
-// PAR-1043 moves classification list-libraries -> cache -> source-kind and adds index -> redact-paths.
-// PAR-1034 removes warm.ts → atomic-store.ts and server.ts → atomic-store.ts: both now run the
+// CLI JSON's explicit path opt-in imports cache.ts (+1 new edge).
+// Adds resolve.ts -> cache.ts for MCP-only cache-path redaction.
+// Adds refresh.ts and warm.ts -> update-guidance.ts (+2 runtime edges).
+// Adds cli.ts → package-names.ts and cli.ts → text.ts for bounded unknown-command echo.
+// Adds server.ts → fetcher.ts for consent-aware background revalidation.
+// Adds cli.ts → version.ts and server.ts → update-check.ts.
+// Adds doctor.ts -> retrieval.ts, config.ts -> limits.ts and get-docs.ts -> limits.ts.
+// Adds search -> limits for the shared direct-call token guard.
+// Moves classification list-libraries -> cache -> source-kind and adds index -> redact-paths.
+// Removes warm.ts → atomic-store.ts and server.ts → atomic-store.ts: both now run the
 // startup sweep through cache.ts's root-gated sweepCacheRootTempFiles (each already imported
 // cache.ts, and cache.ts → atomic-store.ts already existed), so -2 runtime edges.
-// PAR-1039 adds index.ts → activity-log.ts (the archive-retention setting is applied at server
+// Adds index.ts → activity-log.ts (the archive-retention setting is applied at server
 // startup), +1 runtime edge.
-// PAR-1048 adds autowarm.ts → project-deps.ts, resolve.ts, limits.ts and registry.ts (the project
+// Adds autowarm.ts → project-deps.ts, resolve.ts, limits.ts and registry.ts (the project
 // scope reads the working directory's dependencies, background resolution installs entries, and
 // its budget lives in limits.ts; registry.ts was a type-only import before), +4 runtime edges.
-// PAR-1044 (I-3) adds autowarm.ts → text.ts for the shared on/off environment reading, +1.
-// PAR-1044 (L-5) adds activity-log, autowarm, cache, cache-evict, doctor, doctor-store, index,
+// Adds autowarm.ts → text.ts for the shared on/off environment reading, +1.
+// Adds activity-log, autowarm, cache, cache-evict, doctor, doctor-store, index,
 // project-store, resolve, resolved-store, server and warm → redact-paths.ts: every default
 // stderr warning sink goes through the one redacting writer, +12.
-// L-33 (I-29 integration pass) adds activity-log, search, search-index and project-store →
+// Adds activity-log, search, search-index and project-store →
 // package-names.ts: the 214-character name bound is written once, as MAX_NAME_LENGTH, +4.
-// PAR-1050 adds bug-report, cli, server, update-check and version -> repository.js, +5.
-// PAR-1268 (plan D11(b)) adds get-docs.ts -> repository.js: the retired-name note links the example
+// Adds bug-report, cli, server, update-check and version -> repository.js, +5.
+// Adds get-docs.ts -> repository.js: the retired-name note links the example
 // config from the one repository address, +1.
-const MEASURED_EDGE_COUNT = 214;
+// Adds get-docs, refresh, resolve and warm -> consent.ts: the shared "not looked up on
+// npm/PyPI" reply and its allow command, +4.
+// Adds cli.ts -> fetcher.ts: a typed command runs under the per-request consent check that keeps
+// names off npm/PyPI after a saved decline, +1.
+// Local source reading adds the get-docs/search/server integrations and shared reader imports, +11.
+const MEASURED_EDGE_COUNT = 234;
 const EDGE_COUNT_FLOOR = 100;
 
 describe("import graph: non-vacuity (a resolver that silently drops edges must be caught)", () => {
@@ -439,29 +444,29 @@ describe("import graph: positive controls (must stay TRUE after the refactor)", 
 describe("import graph: direct edges proving the moves happened, not that files vanished", () => {
   const graph = buildGraph();
 
-  it("Move 2: metadata-only list reaches source-kind through cache writes", () => {
+  it("metadata-only list reaches source-kind through cache writes", () => {
     expect(graph.edges.get("list-libraries")?.has("cache")).toBe(true);
     expect(graph.edges.get("cache")?.has("source-kind")).toBe(true);
     expect(graph.edges.get("list-libraries")?.has("source-kind")).toBe(false);
     expect(reaches(graph, "list-libraries", "source-kind")).toBe(true);
   });
 
-  it("Move 5: list-libraries -> autowarm-status, and NOT -> autowarm", () => {
+  it("list-libraries -> autowarm-status, and NOT -> autowarm", () => {
     expect(graph.edges.get("list-libraries")?.has("autowarm-status")).toBe(true);
     expect(graph.edges.get("list-libraries")?.has("autowarm")).toBe(false);
   });
 
-  it("Move 3: retrieval -> text", () => {
+  it("retrieval -> text", () => {
     expect(graph.edges.get("retrieval")?.has("text")).toBe(true);
   });
 
-  it("Move 1: autowarm -> concurrency AND warm -> concurrency (the only check on this move)", () => {
+  it("autowarm -> concurrency AND warm -> concurrency (the only check on this move)", () => {
     expect(graph.edges.get("autowarm")?.has("concurrency")).toBe(true);
     expect(graph.edges.get("warm")?.has("concurrency")).toBe(true);
   });
 });
 
-describe("import graph: THE DONE-WHEN", () => {
+describe("import graph: THE DEPENDENCY BOUNDARIES", () => {
   const graph = buildGraph();
 
   it("(a) list-libraries.ts does NOT transitively reach fetcher.ts", () => {
@@ -474,15 +479,14 @@ describe("import graph: THE DONE-WHEN", () => {
   });
 
   /**
-   * PAR-792 (not part of A8/PAR-721's original two-item done-when above; added later,
-   * reusing the same established pattern): `activity-log.ts`'s `sanitizeLoggedUrl`
+   * Same pattern as (a) and (b): `activity-log.ts`'s `sanitizeLoggedUrl`
    * deliberately skips `link-policy.ts`'s `isForbiddenHost` host-policy check for the
    * persisted `url` field, on the premise that this value is only ever DISPLAYED
    * (`vibectx log`'s table and `--json` output) and never turned back into a fetch — the
    * exact premise that makes skipping the SSRF-class host check safe. This is the test that
    * premise's own honesty depends on: if activity-log.ts ever gained a path to fetcher.ts,
    * the reasoning in `sanitizeLoggedUrl`'s doc comment would need re-litigating, and this
-   * done-when is what forces that to happen rather than silently going stale.
+   * test is what forces that to happen rather than silently going stale.
    */
   it("(c) activity-log.ts does NOT reach fetcher.ts", () => {
     expect(reaches(graph, "activity-log", "fetcher")).toBe(false);
@@ -490,18 +494,18 @@ describe("import graph: THE DONE-WHEN", () => {
 });
 
 /**
- * The two done-when tests above prove the CURRENT graph passes; on their own they do not
+ * The two boundary tests above prove the CURRENT graph passes; on their own they do not
  * prove the assertion would actually go red if a future change reintroduced the edge --
  * `list-libraries` has eight out-edges (autowarm-status, cache, config, project-store,
  * text, doctor-store, bug-report and version). A
  * regression landing in `config` or `project-store`'s own subtree would be invisible until it
  * happened to be caught here. These two tests inject a hypothetical edge deep in each
  * closure, on a FRESH graph instance (buildGraph() is called again so the injection never
- * leaks into the done-when tests above), and confirm reaches() actually flips to true --
+ * leaks into the boundary tests above), and confirm reaches() actually flips to true --
  * proving the assertion is sensitive to the regression it exists to catch, not merely
  * currently true by accident.
  */
-describe("import graph: falsifiability of the done-when itself (mutation controls)", () => {
+describe("import graph: falsifiability of the boundary tests themselves (mutation controls)", () => {
   it("(a) is falsifiable: an edge injected into list-libraries' closure flips it to true", () => {
     const g = buildGraph();
     const projectStoreEdges = g.edges.get("project-store");
@@ -618,7 +622,7 @@ describe("parser unit tests over fixture strings -- never over src/, the type-on
 
   it(
     "the two-line shape at list-libraries.ts:1-2 -- a value import from a non-relative " +
-      'specifier ("node:os"), then a type-only relative import -- fooled two reviewers\' first parsers',
+      'specifier ("node:os"), then a type-only relative import -- a shape that fools a naive parser',
     () => {
       const es = extractEdges('import { homedir } from "node:os";\nimport type { Registry } from "./registry.js";');
       const registryEdge = es.find((e) => e.specifier === "./registry.js");

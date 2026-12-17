@@ -1,0 +1,16 @@
+#!/bin/sh
+# Root-owned host helper. Enter a network namespace, then drop privileges before
+# executing any repository-controlled command. Install with install-home-runner.sh.
+set -eu
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+export PATH
+if [ "$(id -u)" != 0 ] || [ "${SUDO_USER-}" != ci-personal ] || [ "$#" != 5 ]; then
+  echo 'This helper is restricted to the ci-personal runner account.' >&2
+  exit 1
+fi
+exec /usr/bin/unshare --net /bin/sh -eu -c '
+  /usr/sbin/ip link set lo up
+  exec /usr/sbin/runuser -u ci-personal -- /usr/bin/env \
+    PATH="$3" GITHUB_ACTIONS="$4" CI="$5" VIBECTX_REQUIRE_NETWORK_ISOLATION=1 \
+    "$1" "$2" test
+' sh "$1" "$2" "$3" "$4" "$5"

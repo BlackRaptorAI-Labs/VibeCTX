@@ -18,7 +18,7 @@ const latest = 'https://elysiajs.com/llms.txt';
 const v1 = 'https://raw.githubusercontent.com/elysiajs/elysia/refs/tags/v1.2.3/README.md';
 const v2 = 'https://raw.githubusercontent.com/elysiajs/elysia/refs/tags/v2.0.0/README.md';
 beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), 'test-audit-1031-'));
+  dir = mkdtempSync(join(tmpdir(), 'vibectx-pinned-regressions-'));
   process.env.VIBECTX_CACHE_DIR = dir;
   resetSearchIndexMemo(); resetResolutionWindow(); stubPublicDns();
 });
@@ -43,7 +43,7 @@ function fetchRoutes(extraPages: Record<string, unknown> = {}) {
   });
   vi.stubGlobal('fetch', spy); return spy;
 }
-it('PAR-1031: an earlier exact pin remains usable in the live registry after another pin resolves', async () => {
+it('an earlier exact pin remains usable in the live registry after another pin resolves', async () => {
   fetchRoutes();
   const reg: Registry = { entries: new Map() };
   await getDocsToolText(reg, { library: 'elysia', version: '1.2.3', topic: 'middleware' });
@@ -55,7 +55,7 @@ it('PAR-1031: an earlier exact pin remains usable in the live registry after ano
   const current = await getDocsToolText(reg, { library: 'elysia', version: '1.2.3', topic: 'middleware', offline: true });
   expect(current).toContain('First pinned middleware API.');
 });
-it('PAR-1031: search keeps a cached latest document ahead of a fresh pinned fallback', () => {
+it('search keeps a cached latest document ahead of a fresh pinned fallback', () => {
   const entry = { name: 'elysia', urls: [latest], versionedDocuments: [{ version: '1.2.3', url: v1 }] };
   writeCache('elysia', latest, '# Elysia\n\n## Middleware\n\nLatest middleware API.');
   const path = join(dir, libDirName('elysia'), `${urlSlug(latest)}.meta.json`);
@@ -66,7 +66,7 @@ it('PAR-1031: search keeps a cached latest document ahead of a fresh pinned fall
   expect(out.groups[0]).toMatchObject({ url: latest, stale: true });
   expect(out.groups[0].version).toBeUndefined();
 });
-it('PAR-1031: restarted get_docs selects the requested pin from multiple cached versions', async () => {
+it('restarted get_docs selects the requested pin from multiple cached versions', async () => {
   fetchRoutes();
   const reg: Registry = { entries: new Map() };
   await getDocsToolText(reg, { library: 'elysia', version: '1.2.3', topic: 'middleware' });
@@ -77,14 +77,14 @@ it('PAR-1031: restarted get_docs selects the requested pin from multiple cached 
   expect(current).toContain('Second pinned middleware API.');
   expect(current).not.toContain('First pinned middleware API.'); expect(spy).not.toHaveBeenCalled();
 });
-it('PAR-1031: search keeps the version label when reusing a stored index', () => {
+it('search keeps the version label when reusing a stored index', () => {
   writeCache('elysia', v1, '# Elysia\n\n## Middleware\n\nPinned middleware API.');
   const reg = { entries: new Map([['elysia', { name: 'elysia', urls: [latest], versionedDocuments: [{ version: '1.2.3', url: v1 }] }]]) };
   runSearch(reg, { query: 'middleware' });
   const out = runSearch(reg, { query: 'middleware' });
   expect(out.fromIndex).toBe(1); expect(out.groups[0].version).toBe('1.2.3');
 });
-it('PAR-1031: offline warm retains its earlier project pin after another version resolves', async () => {
+it('offline warm retains its earlier project pin after another version resolves', async () => {
   fetchRoutes();
   const reg: Registry = { entries: new Map() };
   const project = join(dir, 'project'); mkdirSync(project);
@@ -101,7 +101,7 @@ it('PAR-1031: offline warm retains its earlier project pin after another version
   expect(current.dependencies[0]).toMatchObject({ status: 'already fresh', url: v1 });
   expect(current.dependencies[0].note).toBeUndefined();
 });
-it('PAR-1031: a missing exact-pin cache never silently serves latest', async () => {
+it('a missing exact-pin cache never silently serves latest', async () => {
   fetchRoutes();
   const reg: Registry = { entries: new Map() };
   await getDocsToolText(reg, { library: 'elysia', version: '1.2.3', topic: 'middleware' });
@@ -114,7 +114,7 @@ it('PAR-1031: a missing exact-pin cache never silently serves latest', async () 
   expect(out).toContain(v1); expect(spy).not.toHaveBeenCalled();
 });
 
-it('PAR-1031: changing the resolved ecosystem discards earlier pins in memory and on disk', async () => {
+it('changing the resolved ecosystem discards earlier pins in memory and on disk', async () => {
   const pythonLatest = 'https://raw.githubusercontent.com/fixture-org/python-elysia/HEAD/README.md';
   fetchRoutes({
     'https://pypi.org/pypi/elysia/json': { info: { project_urls: { Repository: 'https://github.com/fixture-org/python-elysia' } } },
@@ -137,7 +137,7 @@ it('PAR-1031: changing the resolved ecosystem discards earlier pins in memory an
   expect(spy).not.toHaveBeenCalled();
 });
 
-it('PAR-1031: refreshing latest retains registered pinned documents for offline reads', async () => {
+it('refreshing latest retains registered pinned documents for offline reads', async () => {
   fetchRoutes({ [latest]: '# Elysia\n\n## Middleware\n\nLatest middleware API.' });
   const reg: Registry = { entries: new Map() };
   await getDocsToolText(reg, { library: 'elysia', version: '1.2.3', topic: 'middleware' });
@@ -154,7 +154,7 @@ it.each([
   'https://raw.githubusercontent.com/elysiajs/elysia/HEAD/README.md',
   'https://raw.githubusercontent.com/elysiajs/elysia/refs/heads/1.2.3/README.md',
   'https://raw.githubusercontent.com/elysiajs/elysia/refs/tags/v9.9.9/README.md',
-])('PAR-1031: rejects a stored or live exact-pin mapping to %s', (url) => {
+])('rejects a stored or live exact-pin mapping to %s', (url) => {
   const entry = {
     name: 'elysia', urls: [latest], versionedDocuments: [{ version: '1.2.3', url }],
     resolved: { source: 'npm' as const, resolvedAt: '2026-09-01T00:00:00.000Z', metadataUrl: 'https://registry.npmjs.org/elysia/latest' },
@@ -163,7 +163,7 @@ it.each([
   expect(entryForVersion(entry, '1.2.3')).toBeUndefined();
 });
 
-it('PAR-1031: accepts every generated tag spelling and README variant for validated version shapes', () => {
+it('accepts every generated tag spelling and README variant for validated version shapes', () => {
   for (const version of ['1.2.3', 'v1.2.3', '1.2.3-beta+build', '1_2_3', '1.2.3.post1', 'A'.repeat(128)]) {
     for (const repo of [{ owner: 'elysiajs', repo: 'elysia' }, { owner: 'A-C_m.e', repo: 'pkg._-name' }]) {
       const candidates = versionReadmeCandidates(repo, version);

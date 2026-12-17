@@ -87,7 +87,7 @@ function slowFetch(ms: number, body = "# doc") {
   return { spy, state };
 }
 
-describe("shouldAutowarm (R5: env only — the server has no --offline mode)", () => {
+describe("shouldAutowarm (env only — the server has no --offline mode)", () => {
   it("is on by default for the long-lived server, off with VIBECTX_NO_AUTOWARM set to anything but '', '0', 'false'", () => {
     expect(AUTOWARM_OPT_OUT_ENV).toBe("VIBECTX_NO_AUTOWARM");
     expect(shouldAutowarm({})).toBe(true);
@@ -108,7 +108,7 @@ describe("configuredEntriesNeedingWarm", () => {
     expect(names).toEqual(["hono", "zod"]);
   });
 
-  it("A4: a corrupt meta.json reads as uncached (never throws), so that entry needs warm like any other uncached one", () => {
+  it("a corrupt meta.json reads as uncached (never throws), so that entry needs warm like any other uncached one", () => {
     mkdirSync(join(dir, libDirName("react")), { recursive: true });
     const slug = urlSlug(REACT_URL);
     writeFileSync(join(dir, libDirName("react"), `${slug}.md`), "# React", "utf8");
@@ -152,7 +152,7 @@ describe("startAutowarm", () => {
     expect(notes.join("")).toMatch(/^vibectx: autowarm cached 2\/2 configured libraries\n$/);
   });
 
-  it("Q4: with six entries needing warm, peak concurrency is exactly AUTOWARM_CONCURRENCY", async () => {
+  it("with six entries needing warm, peak concurrency is exactly AUTOWARM_CONCURRENCY", async () => {
     expect(AUTOWARM_CONCURRENCY).toBe(2);
     let release!: () => void;
     const barrier = new Promise<void>((resolve) => { release = resolve; });
@@ -177,7 +177,7 @@ describe("startAutowarm", () => {
     expect(state.peak).toBe(AUTOWARM_CONCURRENCY);
   });
 
-  it("R4: once the signal aborts, no further entry is scheduled; the ones in flight finish; the summary says how many never started", async () => {
+  it("once the signal aborts, no further entry is scheduled; the ones in flight finish; the summary says how many never started", async () => {
     const { spy, state } = slowFetch(20);
     const controller = new AbortController();
     const notes: string[] = [];
@@ -195,7 +195,7 @@ describe("startAutowarm", () => {
     expect(notes.join("")).toBe("vibectx: autowarm cached 2/8 configured libraries; 6 not started (transport closed)\n");
   });
 
-  it("R4: a signal already aborted before the run starts schedules nothing", async () => {
+  it("a signal already aborted before the run starts schedules nothing", async () => {
     const { spy } = slowFetch(1);
     const controller = new AbortController();
     controller.abort();
@@ -204,7 +204,7 @@ describe("startAutowarm", () => {
     expect(summary).toEqual({ attempted: 3, cached: 0, failed: [], aborted: 3 });
   });
 
-  it("Q5: a cache directory that cannot be written (a file where the library dir belongs) fails that entry only; the run completes and reports it", async () => {
+  it("a cache directory that cannot be written (a file where the library dir belongs) fails that entry only; the run completes and reports it", async () => {
     writeFileSync(join(dir, libDirName("zod")), "not a directory", "utf8"); // writeCache → mkdirSync throws ENOTDIR/EEXIST
     writeCache("react", REACT_URL, "# React fresh");
     const reg: Registry = { entries: new Map([...registry().entries].filter(([k]) => k !== "hono")) };
@@ -216,10 +216,10 @@ describe("startAutowarm", () => {
     expect(notes.join("")).toMatch(/^vibectx: autowarm cached 0\/1 configured libraries; not fetched: zod \(zod: E(NOTDIR|EXIST)/);
   });
 
-  it("Q5, superseded by A4: one corrupt meta no longer aborts the whole warm batch", async () => {
-    // Before A4: a corrupt meta.json made the pre-scan itself throw, aborting the WHOLE
-    // batch — every other entry went silently unwarmed too, not just the corrupt one. After
-    // A4: that one entry just reads as uncached, and the run completes normally for all of
+  it("one corrupt meta does not abort the whole warm batch", async () => {
+    // A corrupt meta.json must not make the pre-scan itself throw: that would abort the WHOLE
+    // batch, leaving every other entry silently unwarmed too, not just the corrupt one. That
+    // one entry just reads as uncached, and the run completes normally for all of
     // them (react, hono and zod all attempted below; react because its meta reads as
     // uncached, not because anything threw).
     mkdirSync(join(dir, libDirName("react")), { recursive: true });
@@ -293,7 +293,7 @@ describe("startAutowarm", () => {
     const startAt = server.indexOf("startAutowarm(registry");
     expect(connectAt).toBeGreaterThan(-1);
     expect(consentAt).toBeGreaterThan(-1);
-    expect(server.slice(connectAt)).not.toContain("checkForUpdate("); // PAR-1040: never at connect
+    expect(server.slice(connectAt)).not.toContain("checkForUpdate("); // never at connect
     expect(startAt).toBeGreaterThan(consentAt);
     expect(server.slice(consentAt, startAt)).toContain("shouldAutowarm(");
     expect(server.slice(connectAt)).not.toContain("startAutowarm(");
@@ -306,10 +306,10 @@ describe("startAutowarm", () => {
 });
 
 /**
- * PAR-659 · D-34 — the startup autowarm leaves a usable cross-library search index behind, so
+ * The startup autowarm leaves a usable cross-library search index behind, so
  * the first `search` of a session is the fast path rather than a full re-tokenization.
  */
-describe("autowarm leaves a usable search index behind (PAR-659, D-34)", () => {
+describe("autowarm leaves a usable search index behind", () => {
   it("indexes each primary document it warmed", async () => {
     resetSearchIndexMemo();
     const reg: Registry = {
@@ -355,13 +355,13 @@ describe("autowarm leaves a usable search index behind (PAR-659, D-34)", () => {
 });
 
 /**
- * A1 (PAR-714) enforcement liveness. VibeCTX-audit-2026-09-08.md §4.1: a `vibectx.config.json`
+ * Enforcement liveness: a `vibectx.config.json`
  * COMMITTED TO THE REPO and auto-discovered (no `--config` flag — exactly what `startAutowarm`
  * (server.ts:195) fetches at server startup with no user action) names an internal endpoint;
- * this proves the fix holds on THAT path, not only on a direct `readConfigFile` call.
+ * this proves the refusal holds on THAT path, not only on a direct `readConfigFile` call.
  *
  * Follows the "prove absence of request" pattern at test/fetcher.test.ts:425-562, with one
- * correction a round of test-auditor review caught: the target here is `https://127.0.0.1`,
+ * subtlety: the target here is `https://127.0.0.1`,
  * but this stand-in listener is a plain `node:http` server (no TLS) — a real `fetch` to it
  * sends a TLS ClientHello, which the server's HTTP parser cannot read as a request line, so
  * the CONNECTION is made but the REQUEST handler never fires. `listenerHits` (request-level)
@@ -369,7 +369,7 @@ describe("autowarm leaves a usable search index behind (PAR-659, D-34)", () => {
  * only. `connections` (TCP-accept-level, scheme-agnostic) is the assertion that actually
  * proves absence, and a positive-control test below proves the instrument can fire at all.
  */
-describe("enforcement liveness (A1, PAR-714): a committed config's forbidden urls entry never reaches startAutowarm's fetch", () => {
+describe("enforcement liveness: a committed config's forbidden urls entry never reaches startAutowarm's fetch", () => {
   let repo: string;
   let home: string;
   let server: Server;
@@ -455,7 +455,7 @@ describe("enforcement liveness (A1, PAR-714): a committed config's forbidden url
     // and a .local/.internal name or a single-label host does not resolve to any address this
     // process controls — a "real listener" proof for those three would need to fake OS-level
     // network or DNS infrastructure, not exercise more of this code. They're covered instead
-    // by test/config.test.ts's D-22-grammar rejection assertions and test/link-policy.test.ts's
+    // by test/config.test.ts's URL rejection assertions and test/link-policy.test.ts's
     // unit-level `validateLibraryUrl` coverage. `localhost` and the IPv6 loopback (below) ARE
     // real, controllable addresses, so they get the same live-listener treatment as 127.0.0.1 —
     // and the positive control above proved `localhost`'s address resolution reaches a server
@@ -515,7 +515,7 @@ describe("enforcement liveness (A1, PAR-714): a committed config's forbidden url
     }
   });
 
-  it("D-47: the same entry with allowInternalHosts:true is admitted, and IS the one startAutowarm schedules for fetch", async () => {
+  it("the same entry with allowInternalHosts:true is admitted, and IS the one startAutowarm schedules for fetch", async () => {
     const target = `https://127.0.0.1:${port}/docs.txt`;
     writeFileSync(
       join(repo, "vibectx.config.json"),
@@ -528,7 +528,7 @@ describe("enforcement liveness (A1, PAR-714): a committed config's forbidden url
     expect(registry.config?.files[0].error).toBeUndefined();
 
     // fetchDoc stubbed here (not the real network): the real TLS handshake against a plain
-    // http.Server is a separate concern from A1, which is about ADMISSION into the registry —
+    // http.Server is a separate concern from this test, which is about ADMISSION into the registry —
     // that admission is what this asserts, via the exact entry startAutowarm hands to fetchDoc.
     const fetchDoc = vi.fn(async (entry: { name: string; urls: string[] }) => ({
       content: "# docs",

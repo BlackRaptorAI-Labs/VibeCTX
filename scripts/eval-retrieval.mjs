@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * D-27 — measure the ranker instead of asserting it.
+ * Measure the ranker instead of asserting it.
  *
  *   npm run build && node scripts/eval-retrieval.mjs
  *
@@ -42,9 +42,9 @@ const current = await import(join(repoRoot, "dist/retrieval.js"));
 const BUDGET_TOKENS = 4000;
 
 /* ------------------------------------------------------------------ *
- * The legacy ranker, copied verbatim from src/retrieval.ts at
- * 5b31f33 (the commit this branch is stacked on). Kept here and only
- * here so the baseline cannot drift with src/.
+ * The legacy ranker, copied verbatim from src/retrieval.ts as it was
+ * before the BM25 ranker replaced it. Kept here and only here so the
+ * baseline cannot drift with src/.
  * ------------------------------------------------------------------ */
 
 function legacyTokenize(text) {
@@ -119,25 +119,25 @@ function legacyAssemble(sections, maxTokens) {
 /* ------------------------------------------------------------------ */
 
 /**
- * D-32 — the gold set is a versioned data contract, not a convenient blob. This script
+ * The gold set is a versioned data contract, not a convenient blob. This script
  * is the only reader, so it is the only place the shape can be checked: it validates
  * before it measures and fails loudly, because a silently half-read gold set produces
  * numbers that look exactly like real ones.
  *
- * Version 1 (retired 2026-09-20, PAR-827): `{ schemaVersion: 1, provenance: string,
+ * Version 1 (retired 2026-09-20): `{ schemaVersion: 1, provenance: string,
  * gold: [...] }`, labelled against the GitHub-README-fallback corpus a network-less
  * sandbox was stuck with.
  *
- * Version 2 (PAR-827) adds ONE required top-level key, `sources`: a map from library
+ * Version 2 adds ONE required top-level key, `sources`: a map from library
  * name to `{ url: string, corpusKind: string }` — the EXACT URL (and a short label for
  * what kind of document it is: `docs-site-full-text`, `index-only`,
  * `github-readme-fallback`, `docs-repo-page-fallback`) the labeller actually fetched and
- * read when writing that library's `expect` values. This is what closes the exact gap
- * PAR-827 itself found: a label file whose `provenance` note claims one corpus while a
- * run actually resolves a DIFFERENT one (the sandbox silently falling back to a README
- * when the docs site is unreachable, or a docs site discontinuing an endpoint between
- * labelling and a later run — see PAR-839's own live finding for tailwindcss) used to
- * print a score with no signal that the labels no longer describe what was measured.
+ * read when writing that library's `expect` values. This closes a real gap: a label file
+ * whose `provenance` note claims one corpus while a run actually resolves a DIFFERENT one
+ * (the sandbox silently falling back to a README when the docs site is unreachable, or a
+ * docs site discontinuing an endpoint between labelling and a later run, as has happened
+ * for tailwindcss) would otherwise print a score with no signal that the labels no longer
+ * describe what was measured.
  * `checkSourcesMatch` below is what acts on it, after every document is fetched.
  */
 const GOLD_SCHEMA_VERSION = 2;
@@ -176,7 +176,7 @@ function validateGold(g) {
       fail(`${at} ("${q.library}" / "${q.query}"): unanswerable=${q.unanswerable} disagrees with expect.length=${q.expect.length}`);
     }
     if (q.note !== undefined && typeof q.note !== "string") fail(`${at}.note must be a string`);
-    // PAR-827 — every library a question names must have a declared source: an entry with
+    // Every library a question names must have a declared source: an entry with
     // no source at all is exactly the "labels describe a corpus nobody can verify" gap.
     const src = g.sources[q.library];
     if (src === undefined || typeof src !== "object" || src === null) {
@@ -195,7 +195,7 @@ const gold = validateGold(JSON.parse(readFileSync(join(repoRoot, "docs/eval/prob
 const entries = new Map(DEFAULT_REGISTRY.map((e) => [e.name, e]));
 
 /**
- * PAR-827 — the whole point of `sources`: a run that resolves a DIFFERENT document than
+ * The whole point of `sources`: a run that resolves a DIFFERENT document than
  * the one the gold set's labels were written against is not measuring what it claims to.
  * Collected here, acted on once every library has been attempted (below the fetch loop) —
  * one loud report naming every mismatch, not a failure on the first one, since a caller
@@ -222,7 +222,7 @@ for (const name of new Set(gold.gold.map((q) => q.library))) {
 }
 
 if (corpusMismatches.length > 0) {
-  console.error(`\n! REFUSING TO SCORE (PAR-827): ${corpusMismatches.length} librar${corpusMismatches.length === 1 ? "y" : "ies"} resolved to a document different from the one docs/eval/probe-gold.json's labels were written against:`);
+  console.error(`\n! REFUSING TO SCORE: ${corpusMismatches.length} librar${corpusMismatches.length === 1 ? "y" : "ies"} resolved to a document different from the one docs/eval/probe-gold.json's labels were written against:`);
   for (const m of corpusMismatches) {
     console.error(`    ${m.library}: labels are for ${m.declaredUrl}, this run resolved ${m.resolvedUrl}`);
   }

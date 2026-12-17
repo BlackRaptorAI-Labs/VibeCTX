@@ -14,7 +14,7 @@ afterEach(() => {
   base = undefined;
 });
 
-/** AUDIT-20260920-01 — POSIX must pin the final content-file descriptor with O_NOFOLLOW.
+/** POSIX must pin the final content-file descriptor with O_NOFOLLOW.
  * A second process repeatedly swaps the final component between a regular cached document and a
  * symlink to a secret. The cache may miss while racing, but it must never serve the secret. */
 test.skipIf(process.platform === "win32")("readCache never serves a symlink target swapped into its content-read race", async () => {
@@ -28,7 +28,7 @@ test.skipIf(process.platform === "win32")("readCache never serves a symlink targ
   const secret = join(base, "secret");
   writeFileSync(normal, "normal documentation");
   writeFileSync(secret, "TOP_SECRET_FROM_OUTSIDE_CACHE");
-  // A configured shared cache remains allowed by D-84; model a second local writer racing its
+  // A configured shared cache remains allowed (known limitation B-03); model a second local writer racing its
   // final component, rather than rejecting the configured cache on permissions.
   chmodSync(process.env.VIBECTX_CACHE_DIR, 0o777);
   chmodSync(dir, 0o777);
@@ -54,9 +54,9 @@ test.skipIf(process.platform === "win32")("readCache never serves a symlink targ
     racer.kill("SIGKILL");
     await new Promise<void>((resolve) => racer.once("exit", () => resolve()));
   }
-  // R9 exception (Tom, 2026-10-01, plan §6 long-run question 5), this test only: timeout raised
+  // Timeout exception (decided 2026-10-01 by Tom), this test only: timeout raised
   // from 30 s to about twice the slowest measured run; assertion and the 250,000 iterations are
   // unchanged. MEASURED 2026-10-01 on macOS, Node 26: alone 16.9-23.1 s over 10 runs; inside three
   // loaded full-suite runs 32.2-32.3 s (slowest 32,283 ms), which exceeded the old 30 s limit, as
-  // did Node 20 CI runs 36846326404 and 36848203370.
+  // did two Node 20 CI runs.
 }, 65_000);

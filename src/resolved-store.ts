@@ -10,7 +10,7 @@ import type { LibraryEntry, ResolvedMeta, VersionedDocument } from "./registry.j
 import { writeStderrWarning } from "./redact-paths.js";
 
 /**
- * Persistence for resolve_library (PAR-655): `<cacheRoot>/resolved.json`, shape
+ * Persistence for resolve_library: `<cacheRoot>/resolved.json`, shape
  * `{ schemaVersion: 2, entries: [ { name, urls, description?, resolved, versionedDocuments? } ] }`.
  *
  * The file is a trust boundary — anything in the cache directory can write it — so
@@ -32,9 +32,9 @@ export function resolvedStorePath(): string {
 }
 
 /** Keep a description to one plain line of at most 200 characters. Control/bidi characters
- *  (D-48's shared class, `text.ts`) become a space, not nothing: this text is untrusted
+ *  (the shared class in `text.ts`) become a space, not nothing: this text is untrusted
  *  natural-language prose from a package registry, and a control character may be a real word
- *  separator (a tab, a newline) — deleting it would run two words together (A7 / PAR-720). */
+ *  separator (a tab, a newline) — deleting it would run two words together. */
 export function cleanDescription(value: unknown): string | undefined {
   if (typeof value !== "string") return undefined;
   const oneLine = stripControlBidi(value, " ")
@@ -67,7 +67,7 @@ function toVersionedDocuments(value: unknown): VersionedDocument[] | undefined {
 export function toResolvedEntry(record: unknown): LibraryEntry | undefined {
   if (!isRecord(record)) return undefined;
   const { name, urls, description, resolved } = record;
-  if (typeof name !== "string" || name !== name.trim().toLowerCase()) return undefined; // S2: keys are folded; "React" can never shadow "react"
+  if (typeof name !== "string" || name !== name.trim().toLowerCase()) return undefined; // keys are folded; "React" can never shadow "react"
   if (npmNameError(name) !== undefined && pypiNameError(name) !== undefined) return undefined;
   if (!Array.isArray(urls) || urls.length === 0) return undefined;
   const cleanUrls: string[] = [];
@@ -96,19 +96,19 @@ export function toResolvedEntry(record: unknown): LibraryEntry | undefined {
 }
 
 /** Every valid persisted resolution, in file order; [] when the file is missing, corrupt, of
- *  an unsupported schema, OR (PAR-859) a symlink rather than the regular file `saveResolvedEntry` writes
+ *  an unsupported schema, OR a symlink rather than the regular file `saveResolvedEntry` writes
  *  — `isRegularFile` (`atomic-store.ts`, `lstat`, never `stat`) refuses to follow a link planted
  *  at `resolved.json`'s own path. Closes more than a served-and-discarded read: `saveResolvedEntry`
  *  below calls this function to merge a new entry into the existing list before writing back, so
- *  before this guard a planted symlink's attacker-authored entry would have been READ, MERGED,
+ *  without this guard a planted symlink's attacker-authored entry would be READ, MERGED,
  *  AND PERSISTED into the real file on the next save (see `test/resolved-store.test.ts`'s
  *  poisoning test, which proves the planted entry specifically, not just that the save "worked").
  *
- *  code-reviewer (Phase 1b review round) PROVED with an executed probe that the leaf check above
- *  is not enough on its own: `isRegularFile`/`lstat` only inspects the FINAL path component, so a
+ *  The leaf check above is not enough on its own: `isRegularFile`/`lstat` only inspects the
+ *  FINAL path component, so a
  *  symlinked cache ROOT (an intermediate component of `resolvedStorePath()`, not the leaf) whose
- *  target genuinely holds a real `resolved.json` was still followed for traversal and its content
- *  served in full — the leaf-only guard never even saw a symlink. `isRealDirectory(cacheRoot())`
+ *  target genuinely holds a real `resolved.json` would still be followed for traversal and its
+ *  content served in full — a leaf-only guard never even sees a symlink. `isRealDirectory(cacheRoot())`
  *  (`cache.ts`, `lstat`, already exported and reused by `readCache`/`touchCache` for the identical
  *  reason) closes it: a symlinked root reads as absent before the leaf is ever inspected, matching
  *  `readCache`'s own root-then-leaf ordering. */
@@ -134,7 +134,7 @@ export function readResolvedEntries(): LibraryEntry[] {
       out.push(e);
     }
   }
-  // PAR-991: older writes could retain package-registry homepage/docsUrl query tokens.
+  // Older writes could retain package-registry homepage/docsUrl query tokens.
   // Reading is deliberately non-mutating: rewriting here could overwrite a concurrent
   // save or a newer schema. Tell the operator that the old file needs manual cleanup.
   const hasLegacyQuery = parsed.entries.some((raw) =>
@@ -185,32 +185,32 @@ export function saveResolvedEntry(entry: LibraryEntry, warn: (message: string) =
   const valid = toResolvedEntry(toRecord(entry));
   if (!valid) throw new Error(`saveResolvedEntry: "${entry.name}" does not pass resolved-record validation`);
   const dir = cacheRoot();
-  // PAR-805: owner-only (0700), and warns once if the root pre-existed looser. Wrapped, not
+  // Owner-only (0700), and warns once if the root pre-existed looser. Wrapped, not
   // passed straight through: a caller-supplied `warn` here may append no newline of its own
-  // (this module's default, `writeStderrWarning`, ends every warning with exactly one since
-  // PAR-1044 L-5), which would otherwise run `ensureCacheRoot`'s message into whatever this
-  // process writes to stderr next (code-reviewer, PAR-805 review round). `ensureCacheRoot` cannot
+  // (this module's default, `writeStderrWarning`, ends every warning with exactly one),
+  // which would otherwise run `ensureCacheRoot`'s message into whatever this
+  // process writes to stderr next. `ensureCacheRoot` cannot
   // fix this centrally: it has no way to inspect whether the `warn` it was given already appends
   // a newline, so appending one itself would double it for callers that already do.
   //
-  // PAR-859: a symlinked `dir` is now refused by `ensureCacheRoot` itself (returns `false`,
+  // A symlinked `dir` is refused by `ensureCacheRoot` itself (returns `false`,
   // warns once) rather than silently written through — bail here, writing nothing, exactly as
-  // the K2 "newer schema" refusal below already does.
+  // the "newer schema" refusal below does.
   if (!ensureCacheRoot(dir, (m) => warn(`${m}\n`))) return false;
   const path = resolvedStorePath();
   const newer = newerSchemaVersion(path, RESOLVED_SCHEMA_VERSION);
   if (newer !== undefined) {
-    // K2: a file written by a NEWER vibectx is not ours to rewrite; the resolution stays in memory.
-    // An OLDER schemaVersion is ours to replace (aligned with the project store, PAR-656).
+    // A file written by a NEWER vibectx is not ours to rewrite; the resolution stays in memory.
+    // An OLDER schemaVersion is ours to replace (aligned with the project store).
     warn(`vibectx: not saving "${valid.name}" — ${path} has a newer schemaVersion ${newer} (this version writes ${RESOLVED_SCHEMA_VERSION}); upgrade vibectx or delete the file\n`);
     return false;
   }
   const entries = readResolvedEntries();
-  // PAR-825/D-90 — dedup by exact name UNLESS both the incoming and the candidate record are
+  // Dedup by exact name UNLESS both the incoming and the candidate record are
   // PyPI: two PyPI spellings of the same project (`typing-extensions` / `typing_extensions`)
   // should collapse to one persisted record (PEP 503 identity), but an npm or mixed-ecosystem
   // pair must never fold on spelling alone — the same ecosystem-scoped rule `registry.ts`
-  // applies to load-time merge and lookup (PAR-854), applied here to the persisted store so it
+  // applies to load-time merge and lookup, applied here to the persisted store so it
   // cannot grow an unbounded number of records for what is really one npm/PyPI resolution
   // resolved twice under different punctuation, while never conflating two independently
   // valid, differently-spelled npm (or mixed-ecosystem) names.
@@ -224,7 +224,7 @@ export function saveResolvedEntry(entry: LibraryEntry, warn: (message: string) =
     const versionedDocuments = mergedVersionedDocuments(entries[at], valid);
     entries[at] = { ...valid, ...(versionedDocuments ? { versionedDocuments } : {}) };
   }
-  // PAR-805 (F-7 file-mode half): owner-only, self-healing across every write (writeAtomic's own comment).
+  // Owner-only file mode, self-healing across every write (writeAtomic's own comment).
   writeAtomic(path, JSON.stringify({ schemaVersion: RESOLVED_SCHEMA_VERSION, entries: entries.map(toRecord) }, null, 2), { mode: 0o600 });
   return true;
 }

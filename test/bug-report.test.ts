@@ -11,7 +11,7 @@ const facts = {
   nodeVersion: "v22.12.0",
 };
 
-describe("PAR-1009: safe opt-in bug report", () => {
+describe("safe opt-in bug report", () => {
   it("offers help for an operational failure without a link or raw diagnostics", () => {
     const raw = new Error("SYNTHETIC_SECRET /Users/Private/name https://user:pass@example.test/path?token=QUERY");
     const offer = bugFailureOffer(facts, raw);

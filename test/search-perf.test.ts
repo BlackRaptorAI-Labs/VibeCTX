@@ -4,14 +4,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 /**
- * PAR-659 · D-37 — performance is MEASURED, not asserted.
+ * Search performance is MEASURED, not asserted.
  *
  * Two claims are made about `search` and both are proved here rather than described:
  *   1. a warm search over ≥ 10 indexed documents totalling ≥ 5 MB answers quickly, and the
  *      measurement is PRINTED so a reader of the run sees the figure rather than a green tick —
- *      D-37 requires the time to be REPORTED, not bounded (F-2 / PAR-733: a `< 300 ms`
- *      assertion stood here and flaked under genuinely parallel full-suite execution; removed
- *      outright, not widened — see the comment at the deletion site below);
+ *      the time is REPORTED, not bounded (a `< 300 ms` assertion flakes under genuinely
+ *      parallel full-suite execution, so none is made, not even a wider one — see the comment
+ *      after the print below);
  *   2. the index is actually USED — a warm search tokenizes no document at all, while the same
  *      search with the index deleted tokenizes the whole corpus. This IS still asserted,
  *      deterministically (`warm.fromIndex` / `warm.tokenized` below), and is what a reader
@@ -21,8 +21,7 @@ import { join } from "node:path";
  * keeps about its own behaviour: `../src/tokenize.js` is mocked with a wrapper that delegates
  * to the REAL implementation and records every call, so ranking is unchanged and the count is
  * the ground truth. (`splitSections` is deliberately not counted: it does not tokenize, and
- * re-splitting a cached document is exactly the price D-33 charges for keeping no text in the
- * index.)
+ * re-splitting a cached document is exactly the price of keeping no text in the index.)
  *
  * The timing is machine-dependent by nature and reported with the machine's own numbers — no
  * assertion is made against it. A reader watching for a real regression on their own machine
@@ -47,7 +46,7 @@ const { readIndex, resetSearchIndexMemo, searchIndexPath } = await import("../sr
 const { runSearch } = await import("../src/search.js");
 type Registry = import("../src/registry.js").Registry;
 
-/** Twelve libraries × ~440 KB of markdown — over the 10-document, 5 MB floor D-37 sets. */
+/** Twelve libraries × ~440 KB of markdown — over the 10-document, 5 MB floor this file measures. */
 const LIBRARY_COUNT = 12;
 const SECTIONS_PER_DOC = 220;
 
@@ -111,7 +110,7 @@ afterAll(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-describe("D-37 · search performance over a ≥ 5 MB corpus (PAR-659)", () => {
+describe("search performance over a ≥ 5 MB corpus", () => {
   it(
     "the fixture is at least 10 documents and at least 5 MB",
     () => {
@@ -148,21 +147,19 @@ describe("D-37 · search performance over a ≥ 5 MB corpus (PAR-659)", () => {
 
       // MEASURED, printed so the figure — not the threshold — is what a reader carries away.
       console.log(
-        `[D-37 MEASURED] corpus ${(corpusBytes / 1024 / 1024).toFixed(2)} MB in ${LIBRARY_COUNT} documents · ` +
+        `[MEASURED] corpus ${(corpusBytes / 1024 / 1024).toFixed(2)} MB in ${LIBRARY_COUNT} documents · ` +
           `cold search (index build) ${coldMs.toFixed(0)} ms, ${(coldTokenizeChars / 1024 / 1024).toFixed(2)} MB tokenized · ` +
           `warm search ${warmMs.toFixed(1)} ms · index file ${(indexBytes / 1024 / 1024).toFixed(2)} MB ` +
           `(${((indexBytes / corpusBytes) * 100).toFixed(0)}% of the corpus)`,
       );
-      // F-2 / PAR-733: a `< 300 ms` wall-clock assertion stood here and flaked under genuinely
+      // No wall-clock assertion here, deliberately: a `< 300 ms` bound flaked under genuinely
       // parallel full-suite execution (506.9 ms observed against the 300 ms bound in a
-      // clean-checkout run, 1 in 7; 16.1-63.2 ms in every isolated or lightly-loaded run this
-      // item reproduced, up to 248.8 ms under deliberate ~2x CPU oversubscription — contention,
-      // not a regression). REMOVED, not widened: D-37 requires the time to be REPORTED, not
-      // bounded — the `[D-37 MEASURED]` print above already satisfies it, and the property a
-      // reader actually needs guaranteed — "the index is used, deterministically" — is asserted
-      // by the `warm.fromIndex`/`warm.tokenized` checks above (D-37's other half), never by
-      // this line. No threshold was raised; this one was deleted outright and nothing replaces
-      // it, because D-37 does not ask for a replacement.
+      // clean-checkout run, 1 in 7; 16.1-63.2 ms in every isolated or lightly-loaded run,
+      // up to 248.8 ms under deliberate ~2x CPU oversubscription — contention, not a
+      // regression). Not widened either: the time is REPORTED, not bounded — the MEASURED
+      // print above does that, and the property a reader actually needs guaranteed — "the
+      // index is used, deterministically" — is asserted by the `warm.fromIndex`/`warm.tokenized`
+      // checks above, never by a timing line.
     },
     120_000,
   );
@@ -187,7 +184,7 @@ describe("D-37 · search performance over a ≥ 5 MB corpus (PAR-659)", () => {
     expect(tokenizeCalls.count).toBeGreaterThan(LIBRARY_COUNT * SECTIONS_PER_DOC);
     expect(tokenizeCalls.chars).toBeGreaterThan(corpusBytes * 0.9);
 
-    // Same answer either way — the whole point of D-33.
+    // Same answer either way — the index changes the speed, never the answer.
     expect(rebuilt.groups.map((g) => [g.library, g.sections.map((s) => s.heading)])).toEqual(
       warm.groups.map((g) => [g.library, g.sections.map((s) => s.heading)]),
     );
@@ -196,20 +193,20 @@ describe("D-37 · search performance over a ≥ 5 MB corpus (PAR-659)", () => {
 });
 
 /**
- * D-37, the honest other half. The index's size and the warm search's cost scale with
+ * The honest other half. The index's size and the warm search's cost scale with
  * VOCABULARY — how many DISTINCT tokens the corpus holds — not with how many bytes it is, and
  * the cost of a warm search is dominated by `JSON.parse` of the file. Prose repeats itself, so
  * the realistic fixture above lands at 10% of the corpus and tens of milliseconds; a corpus in
  * which every token is globally unique is the opposite extreme and is measured here rather
  * than left to be discovered.
  *
- * No timing assertion is made on this shape — F-2 / PAR-733 removed the one timing bound this
- * file carried outright (see the describe block above), so there is no risk of this shape's
+ * No timing assertion is made on this shape — this file carries no timing bound at all (see
+ * the describe block above), so there is no risk of this shape's
  * different cost profile pressuring it wider; the shape is measured and printed, same as the
  * realistic one. What IS asserted is what must hold whatever the corpus: the answer is
  * correct, the file stays inside its bound, and nothing fails.
  */
-describe("D-37 · what the index costs is VOCABULARY, measured (PAR-659)", () => {
+describe("what the index costs is VOCABULARY, measured", () => {
   it("a corpus of globally unique tokens: the index is larger than the documents, and the search still answers", () => {
     const local = mkdtempSync(join(tmpdir(), "vibectx-search-vocab-"));
     const previous = process.env.VIBECTX_CACHE_DIR;
@@ -249,7 +246,7 @@ describe("D-37 · what the index costs is VOCABULARY, measured (PAR-659)", () =>
       const warmElapsed = performance.now() - warmStart;
 
       console.log(
-        `[D-37 MEASURED · unique-vocabulary extreme] corpus ${(bytes / 1024 / 1024).toFixed(2)} MB in ${docs} documents · ` +
+        `[MEASURED · unique-vocabulary extreme] corpus ${(bytes / 1024 / 1024).toFixed(2)} MB in ${docs} documents · ` +
           `cold ${coldElapsed.toFixed(0)} ms · warm ${warmElapsed.toFixed(0)} ms · index file ${(size / 1024 / 1024).toFixed(2)} MB ` +
           `(${((size / bytes) * 100).toFixed(0)}% of the corpus) — vocabulary, not bytes, is what the index costs`,
       );

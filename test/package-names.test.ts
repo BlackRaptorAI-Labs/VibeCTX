@@ -45,11 +45,11 @@ describe("npmNameError (npm naming rules; undefined = valid)", () => {
   });
 });
 
-// PAR-822 (security-audit #1-ranked finding): `MAX_NAME_LENGTH` is exported so `resolve.ts`
+// `MAX_NAME_LENGTH` is exported so `resolve.ts`
 // and `registry.ts` can bound and clip a caller-supplied `library`/`name` argument with the
 // SAME constant this file already uses to validate a real package name's length — not a
 // second, independently-set number that could drift from it.
-describe("MAX_NAME_LENGTH (PAR-822)", () => {
+describe("MAX_NAME_LENGTH", () => {
   it("is exported, and is exactly npmNameError's own length boundary", () => {
     expect(MAX_NAME_LENGTH).toBe(214);
     expect(npmNameError("a".repeat(MAX_NAME_LENGTH))).toBeUndefined();
@@ -96,7 +96,7 @@ describe("packageNameError (either ecosystem)", () => {
   });
 });
 
-describe("VERSION_SHAPE / versionShapeError (A11/PAR-724, security-architect S-1/S-2)", () => {
+describe("VERSION_SHAPE / versionShapeError", () => {
   it.each(["1.2.3", "v1.2.3", "1.2.3-beta.1", "1.2.3+build.5", "2024.1.0", "a", "9".repeat(MAX_VERSION_LENGTH)])(
     "accepts %s",
     (version) => expect(versionShapeError(version)).toBeUndefined(),

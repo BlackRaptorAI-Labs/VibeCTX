@@ -13,15 +13,16 @@ import type { LibraryEntry, Registry } from "../src/registry.js";
 import { stubPublicDns } from "./helpers/public-dns.js";
 
 /**
- * A7 / PAR-720, Done when: "A fixture string containing one character from every class in the
- * union survives no path to any rendered output. One test, parameterised over every render
- * site: get_docs provenance line, resolve CLI output, list_libraries, warm table, doctor,
- * debug fields." One shared fixture, one shared assertion, run against all six sites.
+ * A fixture string containing one character from every class in the union survives no path
+ * to any rendered output. One test, parameterised over every render site: get_docs provenance
+ * line, resolve CLI output, list_libraries, warm table, doctor, debug fields. One shared
+ * fixture, one shared assertion, run against all six sites.
  *
- * The union (D-48, src/text.ts): C0 control, DEL, C1 control (U+009B -- the control sequence
- * introducer this issue was opened over), zero-width space, line/paragraph separator, bidi
+ * The union (src/text.ts, its one definition): C0 control, DEL, C1 control (U+009B --
+ * the control sequence introducer, a terminal escape risk), zero-width space,
+ * line/paragraph separator, bidi
  * override, bidi isolate, BOM. Each entry is checked for individually -- not reconstructed as
- * a second copy of the regex here, which is exactly the mistake D-48 exists to prevent.
+ * a second copy of the regex here, which is exactly the mistake a single definition prevents.
  */
 const UNION_CHARS: readonly [string, number][] = [
   ["C0 control (NUL)", 0x00],
@@ -71,7 +72,7 @@ function stubFetch(routes: Record<string, unknown>) {
   return spy;
 }
 
-describe("A7 / PAR-720: the union class survives no render site", () => {
+describe("the union class survives no render site", () => {
   it("debug fields (debugField)", () => {
     assertUnionStripped("debugField", debugField(FIXTURE));
   });

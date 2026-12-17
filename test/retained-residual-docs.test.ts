@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 
 const source = (path: string): string => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
 
-describe("PAR-984 retained residual documentation", () => {
+describe("retained residual documentation", () => {
   it("explains why symlinked project config remains accepted", () => {
     expect(source("README.md")).toContain("linked monorepos and dotfile setups");
     expect(source("src/config.ts")).toContain("B-02 retained decision");

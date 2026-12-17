@@ -60,13 +60,13 @@ describe("cache", () => {
   });
 });
 
-describe("N-6, superseded by A4 — a hostile or missing fetchedAt reads as UNCACHED, not stale-but-served", () => {
-  // N-6 originally made an unparsable fetchedAt read as stale (ageMs went NaN, and
-  // `!(NaN < x)` is true) rather than fresh forever — better than the alternative, but it
-  // still served content under a meta this process could not trust. A4's toCacheMeta
-  // supersedes it: any of the four corruption classes (truncated, invalid JSON, wrong
-  // shape, hostile fetchedAt) now drops the WHOLE meta, so readCache reports the entry
-  // uncached, matching every other corrupt-file case (a torn content/meta pair, PAR-656 S4).
+describe("a hostile or missing fetchedAt reads as UNCACHED, not stale-but-served", () => {
+  // Reading an unparsable fetchedAt as stale (ageMs goes NaN, and `!(NaN < x)` is true)
+  // rather than fresh forever is better than the alternative, but it still serves content
+  // under a meta this process cannot trust. toCacheMeta instead treats any of the four
+  // corruption classes (truncated, invalid JSON, wrong shape, hostile fetchedAt) as dropping
+  // the WHOLE meta, so readCache reports the entry uncached, matching every other
+  // corrupt-file case (a torn content/meta pair).
   const URL_ = "https://react.dev/llms.txt";
   const metaPath = () => join(dir, libDirName("react"), `${urlSlug(URL_)}.meta.json`);
 
@@ -85,7 +85,7 @@ describe("N-6, superseded by A4 — a hostile or missing fetchedAt reads as UNCA
   });
 });
 
-describe("A4 (PAR-717) — toCacheMeta, the four corruption classes", () => {
+describe("toCacheMeta, the four corruption classes", () => {
   const URL_ = "https://react.dev/llms.txt";
   const metaPath = () => join(dir, libDirName("react"), `${urlSlug(URL_)}.meta.json`);
   const contentPath = () => join(dir, libDirName("react"), `${urlSlug(URL_)}.md`);
@@ -134,7 +134,7 @@ describe("A4 (PAR-717) — toCacheMeta, the four corruption classes", () => {
   });
 
   it("a valid meta with a hostile etag (control character) drops only the etag field, not the whole record", () => {
-    // S1 (code-reviewer A4 round 2): an etag containing a byte fetch's Headers refuses makes
+    // An etag containing a byte fetch's Headers refuses makes
     // fetchUrl throw at header construction; without a shape check the corrupt etag would be
     // re-read from this same file on every following attempt and pin the entry stale forever.
     writeCache("react", URL_, "# React");
@@ -152,7 +152,7 @@ describe("A4 (PAR-717) — toCacheMeta, the four corruption classes", () => {
   });
 });
 
-describe("toCacheMeta — field-level boundaries (S5, code-reviewer A4 round 2)", () => {
+describe("toCacheMeta — field-level boundaries", () => {
   const AT = "2026-09-06T07:00:00.000Z";
   const valid = { url: "https://react.dev/llms.txt", fetchedAt: AT };
   const rejects = (mutate: Record<string, unknown>): void => {
@@ -199,9 +199,8 @@ describe("toCacheMeta — field-level boundaries (S5, code-reviewer A4 round 2)"
     rejects({ fetchedAt: "2026-09-06" });
     rejects({ fetchedAt: "2026-13-45T06:00:00Z" }); // well-shaped, impossible
     rejects({ fetchedAt: `2020-01-01T00:00:00.${"1".repeat(10)}Z` }); // fraction over 9 digits
-    // Both sides of the boundary pinned (security-architect A4 round 2): every other field's
-    // cap in this describe block is tested accept-at and reject-past — this one previously
-    // tested only the reject side.
+    // Both sides of the boundary pinned: every other field's cap in this describe block is
+    // tested accept-at and reject-past, and this one is too.
     const atCap = `2020-01-01T00:00:00.${"1".repeat(9)}Z`;
     expect(toCacheMeta({ ...valid, fetchedAt: atCap })?.fetchedAt).toBe(atCap);
   });
@@ -211,7 +210,7 @@ describe("toCacheMeta — field-level boundaries (S5, code-reviewer A4 round 2)"
     const atCap = "x".repeat(512);
     expect(toCacheMeta({ ...valid, etag: atCap })?.etag).toBe(atCap);
     expect(toCacheMeta({ ...valid, etag: `${atCap}x` })?.etag).toBeUndefined(); // one over
-    // S1 (code-reviewer A4 round 2): a newline (or any non-printable-ASCII byte) makes `fetch`
+    // A newline (or any non-printable-ASCII byte) makes `fetch`
     // throw when the etag is next sent as If-None-Match — well inside the length cap, so length
     // alone does not catch it.
     expect(toCacheMeta({ ...valid, etag: '"abc\ndef"' })?.etag).toBeUndefined();
@@ -221,12 +220,12 @@ describe("toCacheMeta — field-level boundaries (S5, code-reviewer A4 round 2)"
   });
 });
 
-describe("A4 security gate, round 1 (security-architect: CONCERNS → fixed)", () => {
+describe("toCacheMeta — hostile filesystem and field shapes", () => {
   const URL_ = "https://react.dev/llms.txt";
   const metaPath = () => join(dir, libDirName("react"), `${urlSlug(URL_)}.meta.json`);
   const contentPath = () => join(dir, libDirName("react"), `${urlSlug(URL_)}.md`);
 
-  it("F1: a directory where the content file should be reads as uncached, not a throw (existsSync is true for a directory too)", () => {
+  it("a directory where the content file should be reads as uncached, not a throw (existsSync is true for a directory too)", () => {
     writeCache("react", URL_, "# React");
     rmSync(contentPath(), { force: true });
     mkdirSync(contentPath());
@@ -237,7 +236,7 @@ describe("A4 security gate, round 1 (security-architect: CONCERNS → fixed)", (
     expect(hit).toBeUndefined();
   });
 
-  it("F2: an absurdly long fetchedAt fractional-seconds group is rejected — Date.parse alone is not a length backstop", () => {
+  it("an absurdly long fetchedAt fractional-seconds group is rejected — Date.parse alone is not a length backstop", () => {
     writeCache("react", URL_, "# React");
     // MEASURED: Date.parse("2020-01-01T00:00:00." + "1".repeat(10_000) + "Z") returns a finite
     // timestamp, so an unbounded (\.\d+)? group would let this straight past the old regex,
@@ -252,24 +251,23 @@ describe("A4 security gate, round 1 (security-architect: CONCERNS → fixed)", (
     expect(readCache("react", URL_, 168)?.stale).toBe(false);
   });
 
-  // D-47's allowInternalHosts case: meta.url is accepted even for an internal-host URL,
+  // The allowInternalHosts case: meta.url is accepted even for an internal-host URL,
   // deliberately not held to sanitizeRemoteUrl's forbidden-host check. That is safe ONLY
   // because CacheHit.meta.url has no consumer anywhere in src/ (see toCacheMeta's docstring,
-  // MEASURED by security-architect via grep) — if a future change ever renders or dereferences
+  // and the source tripwire below) — if a future change ever renders or dereferences
   // it, this exemption must be revisited.
-  it("accepts meta.url for an internal-host URL (D-47) rather than applying the fetch-time host policy", () => {
+  it("accepts meta.url for an internal-host URL (allowInternalHosts) rather than applying the fetch-time host policy", () => {
     writeCache("internal-lib", "https://127.0.0.1:9999/llms.txt", "# Internal doc");
     const hit = readCache("internal-lib", "https://127.0.0.1:9999/llms.txt", 168);
     expect(hit?.meta.url).toBe("https://127.0.0.1:9999/llms.txt");
   });
 
   /**
-   * Source tripwire (test-auditor B, A4 round 3): no `src/` file dereferences a returned
-   * `CacheHit`'s `meta.url` (e.g. `hit.meta.url`) — the invariant the D-47 exemption above
-   * rests on: an internal-host `meta.url` is safe to accept ONLY as long as nothing outside
+   * Source tripwire: no `src/` file dereferences a returned `CacheHit`'s `meta.url` (e.g.
+   * `hit.meta.url`) — the invariant the internal-host exemption above rests on: an internal-host `meta.url` is safe to accept ONLY as long as nothing outside
    * this file's own read path renders or re-fetches it.
    *
-   * D-71 (PAR-749, security-architect round 2, S3) added two NEW `meta.url` accesses
+   * There are two `meta.url` accesses in src/
    * (`cache.ts`'s `readCache`/`touchCache`, comparing a local `CacheMeta`'s own `url` against
    * the URL actually requested) — deliberately NOT matched by the regex below, and correctly
    * so: those are `meta.url` on a bare `CacheMeta` local, not `hit.meta.url` on a `CacheHit`,
@@ -278,7 +276,7 @@ describe("A4 security gate, round 1 (security-architect: CONCERNS → fixed)", (
    * `.meta.url` (a leading dot, i.e. property access off SOME object) specifically to exclude
    * that shape.
    */
-  it("source tripwire (test-auditor B, A4 round 3): no src/ file reads CacheHit.meta.url as a property — the invariant the D-47 exemption above rests on", () => {
+  it("source tripwire: no src/ file reads CacheHit.meta.url as a property — the invariant the internal-host exemption above rests on", () => {
     const srcDir = new URL("../src/", import.meta.url);
     const offenders: string[] = [];
     for (const name of readdirSync(srcDir).filter((f) => f.endsWith(".ts"))) {
@@ -291,7 +289,7 @@ describe("A4 security gate, round 1 (security-architect: CONCERNS → fixed)", (
   });
 });
 
-describe("cache — atomic writes (PAR-656 S4)", () => {
+describe("cache — atomic writes", () => {
   const URL_ = "https://react.dev/llms.txt";
   const paths = () => {
     const d = join(dir, libDirName("react"));
@@ -306,7 +304,7 @@ describe("cache — atomic writes (PAR-656 S4)", () => {
     expect(readCache("react", URL_, 168)?.meta.etag).toBe('"v1"');
   });
 
-  it("write-side asymmetry, closed (security-architect A4 round 2): a hostile or oversized etag is never written to disk, not merely dropped again on the next read", () => {
+  it("write-side asymmetry, closed: a hostile or oversized etag is never written to disk, not merely dropped again on the next read", () => {
     writeCache("react", URL_, "# React", '"abc\ndef"');
     const p = paths();
     expect(readFileSync(p.meta, "utf8")).not.toContain("\\n"); // no escaped newline landed in the file at all
@@ -351,17 +349,17 @@ describe("cache — atomic writes (PAR-656 S4)", () => {
     expect(readCache("react", URL_, 168)!.meta.fetchedAt > before).toBe(true);
   });
 
-  it("touchCache preserves a valid etag across the toCacheMeta round-trip (N4, test-auditor A4) — a 304 must not cost the next If-None-Match", () => {
-    // MEASURED by mutation reasoning (test-auditor): dropping the etag in touchCache turned
-    // no test in the suite red before this one existed — every other touchCache/304 test
-    // seeds no etag, or seeds one but never re-reads meta.etag afterward.
+  it("touchCache preserves a valid etag across the toCacheMeta round-trip — a 304 must not cost the next If-None-Match", () => {
+    // MEASURED by mutation reasoning: this is the only test that turns red if touchCache
+    // drops the etag — every other touchCache/304 test seeds no etag, or seeds one but never
+    // re-reads meta.etag afterward.
     writeCache("react", URL_, "# React", '"v1"');
     touchCache("react", URL_);
     expect(readCache("react", URL_, 168)?.meta.etag).toBe('"v1"');
   });
 });
 
-describe("S-C — orphan temp files are swept from the cache directories", () => {
+describe("orphan temp files are swept from the cache directories", () => {
   const URL_ = "https://react.dev/llms.txt";
   const orphan = (dirPath: string, base: string) => join(dirPath, `${base}.4242.1757000000000.tmp`);
 
@@ -403,7 +401,7 @@ describe("S-C — orphan temp files are swept from the cache directories", () =>
     expect(readCache("react", URL_, 168)?.content).toBe("# React");
   });
 
-  it("PAR-1034 (M-4): a symlinked cache root is not swept at all; temp-shaped files in the link target survive", () => {
+  it("a symlinked cache root is not swept at all; temp-shaped files in the link target survive", () => {
     const outside = realpathSync(mkdtempSync(join(tmpdir(), "docs-cache-outside-")));
     const linkedRoot = join(dir, "linked-root");
     try {
@@ -423,8 +421,8 @@ describe("S-C — orphan temp files are swept from the cache directories", () =>
     }
   });
 
-  it("PAR-1034 (L-7): a user file shaped like name.<n>.<n>.tmp without a 13-digit ms stamp is not swept", () => {
-    // 1 digit (the audit's case), a date stamp, and 12 and 14 digits on either side of the width.
+  it("a user file shaped like name.<n>.<n>.tmp without a 13-digit ms stamp is not swept", () => {
+    // 1 digit, a date stamp, and 12 and 14 digits on either side of the width.
     const userFiles = ["backup.1.2.tmp", "backup.1.20240101.tmp", "backup.1.175700000000.tmp", "backup.1.17570000000000.tmp"].map((n) => join(dir, n));
     for (const f of userFiles) writeFileSync(f, "a person's own backup", "utf8");
     writeFileSync(orphan(dir, "resolved.json"), "{}", "utf8"); // a genuine orphan beside them
@@ -435,13 +433,13 @@ describe("S-C — orphan temp files are swept from the cache directories", () =>
     expect(existsSync(orphan(dir, "resolved.json"))).toBe(false);
   });
 
-  it("S-C symlink safety: the sweep never descends a symlinked directory and never removes a symlink's target", () => {
+  it("symlink safety: the sweep never descends a symlinked directory and never removes a symlink's target", () => {
     // The cache directory is a trust boundary: anything that can write there could plant a
     // symlink to have the startup sweep delete a file outside the cache. lstat, never stat.
     const outside = mkdtempSync(join(tmpdir(), "docs-cache-outside-"));
     try {
       // (a) a symlinked SUBDIRECTORY of the cache root whose target holds a temp-shaped file
-      const outsideTemp = join(outside, "user.9.1757000000000.tmp"); // sweepable shape (PAR-1034 L-7)
+      const outsideTemp = join(outside, "user.9.1757000000000.tmp"); // sweepable shape (13-digit ms stamp)
       writeFileSync(outsideTemp, "not the cache's to delete", "utf8");
       symlinkSync(outside, join(dir, "linked-lib"));
       // (b) a symlink inside the cache root NAMED like a temp file, pointing at a real file
@@ -463,16 +461,16 @@ describe("S-C — orphan temp files are swept from the cache directories", () =>
 });
 
 /**
- * A3 (PAR-716), round 1 (code-reviewer, B1) — `dropFollowedPageCache` must prove the cache
- * ROOT is a real directory before it deletes anything, the same D-46 rule `cache-evict.ts`
+ * `dropFollowedPageCache` must prove the cache
+ * ROOT is a real directory before it deletes anything, the same rule `cache-evict.ts`
  * carries for eviction (see its own "the cache root is refused unless it is a real directory"
  * suite, mirrored here). `libDir()` alone does not give this: `lstat` on
  * `<symlinked-root>/<library>` answers `isDirectory() === true` because it stats the target,
- * so checking only the library directory let a symlink planted at the root position aim every
+ * so checking only the library directory would let a symlink planted at the root position aim every
  * `rmSync` in this function wherever the link pointed.
  */
-describe("A3 (PAR-716) · dropFollowedPageCache", () => {
-  it("D-46: deletes nothing through a symlinked cache root", () => {
+describe("dropFollowedPageCache", () => {
+  it("deletes nothing through a symlinked cache root", () => {
     const home = mkdtempSync(join(tmpdir(), "vibectx-userfiles-"));
     const parent = mkdtempSync(join(tmpdir(), "vibectx-linkroot-"));
     try {
@@ -514,13 +512,11 @@ describe("A3 (PAR-716) · dropFollowedPageCache", () => {
   });
 
   /**
-   * D-71 (PAR-749) — REPLACES the old CHARACTERIZATION test of this same finding (round 3,
-   * test-auditor, F8), which pinned the disclosed, destructive collision this fix closes:
-   * `libDirIn`'s fold used to map any character outside `[a-z0-9_-]` to `_`, so two DISTINCT,
-   * independently valid npm names — `foo.bar` and `foo_bar` — shared one cache directory, and
-   * the C2/SF-C provenance checks (which compare a `.meta.json`'s own `url` against the slug,
-   * not the library name against anything) could not catch it: the deleted pair genuinely was
-   * one vibectx wrote, just for the sibling library sharing the folded name. `libDirName` now
+   * A fold that maps any character outside `[a-z0-9_-]` to `_` alone would make two DISTINCT,
+   * independently valid npm names — `foo.bar` and `foo_bar` — share one cache directory, and
+   * the provenance checks (which compare a `.meta.json`'s own `url` against the slug, not the
+   * library name against anything) could not catch it: the deleted pair genuinely would be
+   * one vibectx wrote, just for the sibling library sharing the folded name. `libDirName`
    * appends a short hash of the FULL library name to the fold, so the two names resolve to
    * different directories and neither's cache is touched by the other's refresh.
    */
@@ -543,8 +539,8 @@ describe("A3 (PAR-716) · dropFollowedPageCache", () => {
   });
 
   /**
-   * PAR-787 — the library-NAME dimension's own second, independent check, mirroring D-71's
-   * URL-dimension design: a `.meta.json` now also records which LIBRARY it belongs to, and
+   * The library-NAME dimension's own second, independent check, mirroring the
+   * URL-dimension design: a `.meta.json` also records which LIBRARY it belongs to, and
    * `readCache`/`touchCache` verify it. A genuine `libDirName` hash collision cannot be
    * constructed in a test (that is the whole point of a collision-resistant hash) — this
    * SIMULATES what one would produce: two libraries' files hand-planted in the SAME directory,
@@ -580,8 +576,7 @@ describe("A3 (PAR-716) · dropFollowedPageCache", () => {
     expect(readCache("bob", bobUrl, 168)).toBeUndefined();
   });
 
-  /** PAR-814 (item 3) — no test previously pinned `MAX_META_FILE_BYTES` (8192) at a realistic
-   *  maximum-size record; this is that pin. */
+  /** Pins `MAX_META_FILE_BYTES` (8192) against a realistic maximum-size record. */
   it("MAX_META_FILE_BYTES: a url, etag and finalUrl each near their individual max length still round-trips", () => {
     const url = `https://example.com/${"a".repeat(MAX_REMOTE_URL_LENGTH - "https://example.com/".length)}`;
     expect(url.length).toBe(MAX_REMOTE_URL_LENGTH);
@@ -604,7 +599,7 @@ describe("A3 (PAR-716) · dropFollowedPageCache", () => {
     writeCache("react", url, "# Old format content");
     const metaPath = join(dir, libDirName("react"), `${urlSlug(url)}.meta.json`);
     const raw = JSON.parse(readFileSync(metaPath, "utf8"));
-    delete raw.library; // simulate a .meta.json written before this item
+    delete raw.library; // simulate a .meta.json written before the library field existed
     writeFileSync(metaPath, JSON.stringify(raw), "utf8");
     expect(readCache("react", url, 168)?.content).toBe("# Old format content");
     expect(touchCache("react", url)).toBeDefined();
@@ -633,7 +628,7 @@ describe("A3 (PAR-716) · dropFollowedPageCache", () => {
       dropFollowedPageCache("react", ["https://react.dev/llms.txt"]);
 
       expect(readFileSync(outsideVictim, "utf8")).toBe("precious"); // not followed
-      // Round 2 (test-auditor, F4): the SYMLINK ITSELF must also survive — asserting only the
+      // The SYMLINK ITSELF must also survive — asserting only the
       // target's content cannot fail regardless of the guard, because `rmSync` on a plain path
       // never resolves a final-component symlink, so the target is unreachable either way.
       expect(existsSync(planted)).toBe(true); // not removed
@@ -647,12 +642,12 @@ describe("A3 (PAR-716) · dropFollowedPageCache", () => {
   });
 
   /**
-   * Round 2 (security-architect, C2; test-auditor, F1) — the provenance clamp that bounds this
+   * The provenance clamp that bounds this
    * function's blast radius against a `VIBECTX_CACHE_DIR` aimed at a directory vibectx does not
    * own. Every case here must leave the file(s) in place: the clamp exists precisely so a
    * planted or corrupt file is NOT deleted on name shape alone.
    */
-  describe("round 2 (security-architect, C2) · only a proven <slug>.md/<slug>.meta.json pair is deleted", () => {
+  describe("only a proven <slug>.md/<slug>.meta.json pair is deleted", () => {
     it("a lone .md with no .meta.json companion survives", () => {
       writeCache("react", "https://react.dev/llms.txt", "# React");
       writeFileSync(join(dir, libDirName("react"), "orphan.md"), "not vibectx's to delete", "utf8");
@@ -696,7 +691,7 @@ describe("A3 (PAR-716) · dropFollowedPageCache", () => {
       expect(existsSync(join(dir, libDirName("react"), `${slug}.md`))).toBe(true);
     });
 
-    it("round 3 (code-reviewer, SF-A): a foreign pair literally named .md / .meta.json (empty slug) is never deleted", () => {
+    it("a foreign pair literally named .md / .meta.json (empty slug) is never deleted", () => {
       writeCache("react", "https://react.dev/llms.txt", "# React");
       // A pair this tool did not write, whose slug happens to be empty — urlSlug() can never
       // produce "" for a non-empty URL, so no legitimate followed page ever has this name.
@@ -709,7 +704,7 @@ describe("A3 (PAR-716) · dropFollowedPageCache", () => {
       expect(existsSync(join(dir, libDirName("react"), ".meta.json"))).toBe(true);
     });
 
-    it("round 4 (code-reviewer, SF-C; security-architect, N1): a foreign pair with a NON-EMPTY, name-shaped slug whose meta names a DIFFERENT URL is never deleted", () => {
+    it("a foreign pair with a NON-EMPTY, name-shaped slug whose meta names a DIFFERENT URL is never deleted", () => {
       writeCache("react", "https://react.dev/llms.txt", "# React");
       // A pair this tool did not write, named plausibly (not the empty-slug case above) but
       // whose .meta.json's own `url` field does not map back to this filename via urlSlug —
@@ -723,10 +718,10 @@ describe("A3 (PAR-716) · dropFollowedPageCache", () => {
       expect(existsSync(join(dir, libDirName("react"), "my-notes.meta.json"))).toBe(true);
     });
 
-    it("round 4: dropFollowedPageCache(\"\", ...) is a no-op — an empty library never collapses the scan to the cache root", () => {
+    it("dropFollowedPageCache(\"\", ...) is a no-op — an empty library never collapses the scan to the cache root", () => {
       writeCache("react", "https://react.dev/llms.txt", "# React");
       writeCache("react", "https://react.dev/streaming.md", "# Streaming");
-      // Round 3 (test-auditor, F12): plant a REAL, C2/SF-C-proven pair DIRECTLY at the cache
+      // Plant a REAL, provenance-proven pair DIRECTLY at the cache
       // ROOT — the only shape that actually exercises `library.length === 0`'s guard. Without
       // this, `readdirSync(root)` finds nothing ending in `.md`/`.meta.json` (only the "react"
       // subdirectory) and the test passes whether or not the guard exists.
@@ -741,7 +736,7 @@ describe("A3 (PAR-716) · dropFollowedPageCache", () => {
       expect(existsSync(join(dir, `${rootSlug}.md`))).toBe(true); // the root-level pair survives too
     });
 
-    it("C3: a successful drop reports the count once, through the injected warn", () => {
+    it("a successful drop reports the count once, through the injected warn", () => {
       writeCache("react", "https://react.dev/llms.txt", "# React");
       writeCache("react", "https://react.dev/streaming.md", "# Streaming");
       writeCache("react", "https://react.dev/guide.md", "# Guide");
@@ -768,12 +763,12 @@ describe("A3 (PAR-716) · dropFollowedPageCache", () => {
 });
 
 /**
- * D-71 (PAR-749, Root 1) — the read-side verification `readCache` and `touchCache` never did:
+ * The read-side verification `readCache` and `touchCache` do:
  * a meta whose own `url` does not match the URL actually requested is not this entry, however
- * the file got there (a foreign file planted under a name-shaped slug; before this item, also
- * a genuine `urlSlug` fold collision — now impossible, since `urlSlug` is injective).
+ * the file got there (a foreign file planted under a name-shaped slug, or a forced match on the
+ * slug's 48-bit hash suffix: `urlSlug` is collision-resistant, not injective).
  */
-describe("D-71 (PAR-749, Root 1) — readCache/touchCache verify the record's own url against the request", () => {
+describe("readCache/touchCache verify the record's own url against the request", () => {
   const REQUESTED = "https://react.dev/llms.txt";
   const metaPath = () => join(dir, libDirName("react"), `${urlSlug(REQUESTED)}.meta.json`);
 
@@ -781,7 +776,7 @@ describe("D-71 (PAR-749, Root 1) — readCache/touchCache verify the record's ow
     writeCache("react", REQUESTED, "# Not the requested document");
     // Overwrite the meta as if this exact file name had been produced for a DIFFERENT URL —
     // the shape `toCacheMeta` fully accepts (valid url, valid fetchedAt), so only the new
-    // url-match check can catch this, not A4's validator.
+    // url-match check can catch this, not the toCacheMeta validator.
     writeFileSync(metaPath(), JSON.stringify({ url: "https://react.dev/other-page.md", fetchedAt: new Date().toISOString() }), "utf8");
     expect(readCache("react", REQUESTED, 168)).toBeUndefined();
   });
@@ -802,12 +797,12 @@ describe("D-71 (PAR-749, Root 1) — readCache/touchCache verify the record's ow
 });
 
 /**
- * PAR-806 (Phase 4) — the cache-filename design gate: a token in a configured URL must appear
- * at no disk surface, including the cache FILENAME itself as read from a directory listing, and
- * D-71's own collision/mismatch guarantees must survive the change. See docs/decisions.md for the
- * full design (redacted prefix, raw-url hash suffix, cold-miss-and-orphan upgrade behaviour).
+ * The cache-filename design: a token in a configured URL must appear at no disk surface,
+ * including the cache FILENAME itself as read from a directory listing, and the url
+ * collision/mismatch guarantees must still hold (redacted prefix, raw-url hash suffix,
+ * cold-miss-and-orphan upgrade behaviour).
  */
-describe("PAR-806 — a token-bearing config URL leaves no trace in the cache filename or .meta.json", () => {
+describe("a token-bearing config URL leaves no trace in the cache filename or .meta.json", () => {
   const TOKEN_URL = "https://docs.example.test/guide?token=SECRET#fragment";
   const libDir = () => join(dir, libDirName("acme"));
 
@@ -831,13 +826,13 @@ describe("PAR-806 — a token-bearing config URL leaves no trace in the cache fi
     expect(raw).not.toContain("fragment");
     const parsed = JSON.parse(raw);
     expect(parsed.url).toBe("https://docs.example.test/guide"); // redacted, but still legible
-    // Security-architect, Phase 4 round 2, B1 — this MUST be the full 64-character digest, not
+    // This MUST be the full 64-character digest, not
     // urlSlug's own 12-character filename suffix; see cache-meta.ts's urlHashFor comment for why.
     expect(parsed.urlHash).toMatch(/^[0-9a-f]{64}$/);
   });
 
   it("proves the fix actually changed behaviour: the OLD (pre-fix) slug formula for the same URL is a genuinely different, token-bearing string", () => {
-    // The pre-fix formula this item replaced: prefix AND hash both from the raw url.
+    // The old slug formula: prefix AND hash both from the raw url.
     const oldFormulaSlug = `${TOKEN_URL.replace(/[^a-z0-9]/gi, "_").slice(0, 120)}_${urlSlug(TOKEN_URL).slice(-12)}`;
     expect(oldFormulaSlug).toContain("SECRET");
     writeCache("acme", TOKEN_URL, "# Acme guide");
@@ -858,31 +853,31 @@ describe("PAR-806 — a token-bearing config URL leaves no trace in the cache fi
   });
 
   /**
-   * security-architect S3 (Phase 4 round 2) — verifies, rather than assumes, a real residual:
+   * Verifies, rather than assumes, a real residual:
    * an OLD-format followed-page file for a URL whose redacted form differs from its raw one is
    * NOT reachable by `dropFollowedPageCache`'s own refresh-triggered cleanup, because
    * `metaMatchesSlug`'s old-format fallback (`urlSlug(meta.url) === slug`) now recomputes the
    * slug under the NEW formula against a filename written under the OLD one — they no longer
    * match, so the file is left in place "for eviction" (its own stated policy for anything it
    * cannot prove) rather than deleted. This is a real, disclosed gap in this specific cleanup
-   * path, not a security hole (D-71's own guarantee — never wrong content served — is
+   * path, not a security hole (the url-match guarantee — never wrong content served — is
    * unaffected either way; this is about disk hygiene, not correctness).
    */
-  it("security-architect S3: dropFollowedPageCache cannot reclaim an OLD-format followed-page file for a query-bearing URL — it is left in place, not deleted", () => {
+  it("dropFollowedPageCache cannot reclaim an OLD-format followed-page file for a query-bearing URL — it is left in place, not deleted", () => {
     mkdirSync(libDir(), { recursive: true });
     const oldSlug = `${TOKEN_URL.replace(/[^a-z0-9]/gi, "_").slice(0, 120)}_${urlSlug(TOKEN_URL).slice(-12)}`;
     const contentPath = join(libDir(), `${oldSlug}.md`);
     const metaPath = join(libDir(), `${oldSlug}.meta.json`);
     writeFileSync(contentPath, "# Stale old-format followed page", "utf8");
     writeFileSync(metaPath, JSON.stringify({ url: TOKEN_URL, fetchedAt: new Date().toISOString() }), "utf8");
-    // A refresh that keeps some OTHER url should, in the old (pre-Phase-4) world, have swept
+    // A refresh that keeps some OTHER url would, under the old slug formula, have swept
     // this stale followed page away. It does not:
     dropFollowedPageCache("acme", ["https://docs.example.test/guide?token=a-completely-different-url"]);
     expect(existsSync(contentPath)).toBe(true);
     expect(existsSync(metaPath)).toBe(true);
   });
 
-  it("D-71 preserved: two URLs differing ONLY by query string still produce distinct cache entries, and a read for one never hits the other's", () => {
+  it("url collision guarantee preserved: two URLs differing ONLY by query string still produce distinct cache entries, and a read for one never hits the other's", () => {
     const v2 = "https://docs.example.test/llms.txt?version=v2";
     const v3 = "https://docs.example.test/llms.txt?version=v3";
     writeCache("acme", v2, "# v2 content");
@@ -905,7 +900,7 @@ describe("PAR-806 — a token-bearing config URL leaves no trace in the cache fi
   });
 });
 
-describe("PAR-776 (D-74) — writeCache/touchCache's finalUrl", () => {
+describe("writeCache/touchCache's finalUrl", () => {
   const CANDIDATE = "https://react.dev/llms.txt";
   const FINAL = "https://docs.react.dev/llms.txt";
   const metaPath = () => join(dir, libDirName("react"), `${urlSlug(CANDIDATE)}.meta.json`);
@@ -945,11 +940,11 @@ describe("PAR-776 (D-74) — writeCache/touchCache's finalUrl", () => {
   });
 
   /**
-   * code-reviewer B1 / security-architect S2 (Phase 4 round 2) — `.meta.json`'s `finalUrl` is a
+   * `.meta.json`'s `finalUrl` is a
    * SECOND plaintext-secret site right next to `url`, closed the same way: redacted at write
    * (both `writeCache` and `touchCache`) and again at read (`toCacheMeta`, for a pre-fix file).
    */
-  describe("PAR-806 (Phase 4 round 2) — finalUrl is redacted, not stored/read raw", () => {
+  describe("finalUrl is redacted, not stored/read raw", () => {
     const TOKEN_CANDIDATE = "https://docs.internal.example.com/old.txt?token=super-secret-candidate";
     const TOKEN_FINAL = "https://docs.internal.example.com/new.txt?token=super-secret-final";
     const tokenMetaPath = () => join(dir, libDirName("acme"), `${urlSlug(TOKEN_CANDIDATE)}.meta.json`);
@@ -973,7 +968,7 @@ describe("PAR-776 (D-74) — writeCache/touchCache's finalUrl", () => {
       expect(JSON.parse(raw).finalUrl).toBe("https://docs.internal.example.com/new.txt");
     });
 
-    /** code-reviewer's own explicit warning: redacting the STORED value while leaving the
+    /** Redacting the STORED value while leaving the
      *  "did it redirect" gate comparing raw-to-raw would let a finalUrl differing from the
      *  candidate only by query collapse to the SAME string as `url` once redacted — stored
      *  anyway, it would render as a confusing "(redirected from X)" for identical X. The gate
@@ -1004,7 +999,7 @@ describe("PAR-776 (D-74) — writeCache/touchCache's finalUrl", () => {
     });
   });
 
-  /** security-architect, PAR-776 round 1, B-1: an oversized `finalUrl` (a long redirect
+  /** An oversized `finalUrl` (a long redirect
    *  `Location`) must never reach disk raw — large enough (well past MAX_META_FILE_BYTES,
    *  8192, on its own), it would push this single entry's `.meta.json` past that bound,
    *  making `readMetaFile` refuse to even PARSE the file — the WHOLE entry, not just its
@@ -1014,7 +1009,7 @@ describe("PAR-776 (D-74) — writeCache/touchCache's finalUrl", () => {
    *  redirect-aware extra — the same degradation an invalid `etag` already gets. Sized well
    *  past 8192 alone (not just past finalUrl's own 2048-char bound) so this test actually
    *  proves the file-size DoS is closed, not merely that an over-2048 value is rejected. */
-  it("(security-architect, PAR-776 round 1, B-1) writeCache drops a finalUrl too large to ever fit in .meta.json, rather than writing an entry too large to read back", () => {
+  it("writeCache drops a finalUrl too large to ever fit in .meta.json, rather than writing an entry too large to read back", () => {
     const oversized = "https://docs.react.dev/" + "a".repeat(9000);
     writeCache("react", CANDIDATE, "# React", undefined, oversized);
     const hit = readCache("react", CANDIDATE, 168);
@@ -1022,7 +1017,7 @@ describe("PAR-776 (D-74) — writeCache/touchCache's finalUrl", () => {
     expect(hit?.meta.finalUrl).toBeUndefined();
   });
 
-  it("(security-architect, PAR-776 round 1, B-1) touchCache drops the same oversized finalUrl on a revalidation, not just on first write", () => {
+  it("touchCache drops the same oversized finalUrl on a revalidation, not just on first write", () => {
     writeCache("react", CANDIDATE, "# React");
     const oversized = "https://docs.react.dev/" + "a".repeat(9000);
     touchCache("react", CANDIDATE, oversized);
@@ -1031,7 +1026,7 @@ describe("PAR-776 (D-74) — writeCache/touchCache's finalUrl", () => {
     expect(hit?.meta.finalUrl).toBeUndefined();
   });
 
-  it("(code-reviewer/security-architect, PAR-776 round 1, B1/B-1) writeCache/touchCache drop a finalUrl carrying userinfo or a forbidden host, not just an oversized one", () => {
+  it("writeCache/touchCache drop a finalUrl carrying userinfo or a forbidden host, not just an oversized one", () => {
     writeCache("react", CANDIDATE, "# React", undefined, "https://user:pass@docs.react.dev/llms.txt");
     expect(readCache("react", CANDIDATE, 168)?.meta.finalUrl).toBeUndefined();
     touchCache("react", CANDIDATE, "https://127.0.0.1/llms.txt");
@@ -1040,11 +1035,10 @@ describe("PAR-776 (D-74) — writeCache/touchCache's finalUrl", () => {
 });
 
 /**
- * D-71 (PAR-749) Done-when: "A test enumerates those call sites so a new one cannot be added
- * without failing." Two complementary checks, both needed (code-reviewer, round 1, B2 — the
- * first version of this test only enumerated FILES, and skipped the three files every one of
- * the six named call sites actually lives in, so it could not have caught the bug it exists to
- * prevent):
+ * The `.meta.json` call sites are enumerated so a new one cannot be added without failing.
+ * Two complementary checks, both needed (enumerating FILES alone would skip the three files
+ * every one of the six named call sites actually lives in, so it could not catch the bug it
+ * exists to prevent):
  *
  *   1. No `src/*.ts` file OUTSIDE `cache-meta.ts`/`cache.ts`/`cache-evict.ts` so much as
  *      mentions the `.meta.json` suffix — a new reader in some other file is caught here.
@@ -1052,10 +1046,10 @@ describe("PAR-776 (D-74) — writeCache/touchCache's finalUrl", () => {
  *      that ever parses one — asserted by requiring the six named functions to still exist by
  *      name (a call site silently renamed or removed without updating this test fails) AND
  *      requiring neither file to contain its own `JSON.parse` (a new ad hoc reader added
- *      BESIDE `readMetaFile`, Root 2's original defect, fails here instead of shipping as a
+ *      BESIDE `readMetaFile` fails here instead of shipping as a
  *      fifth trust level).
  */
-describe("D-71 (PAR-749) — call-site enumeration: every `.meta.json` reader is exactly this list", () => {
+describe("call-site enumeration: every `.meta.json` reader is exactly this list", () => {
   const stripComments = (code: string): string => code.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
   const srcDir = new URL("../src/", import.meta.url);
   const read = (name: string): string => readFileSync(new URL(name, srcDir), "utf8");
@@ -1087,20 +1081,18 @@ describe("D-71 (PAR-749) — call-site enumeration: every `.meta.json` reader is
 });
 
 /**
- * PAR-786 — the cache root, the per-library directory, and the `.md` content file are each
+ * The cache root, the per-library directory, and the `.md` content file are each
  * hardened against a symlink planted at that exact position, for the per-library DOCUMENTATION
- * cache reached through `readCache`/`writeCache`/`touchCache` specifically — mirroring the D-46
+ * cache reached through `readCache`/`writeCache`/`touchCache` specifically — mirroring the
  * leaf-`lstat` policy `cache-evict.ts`'s `rootIsSweepable` and this file's own
- * `dropFollowedPageCache` already apply to DELETION, now applied to ordinary reads and writes of
- * this one cache too (not the rest of the cache directory — see the README's own scope note and
- * D-83 in docs/decisions.md for what is and is not covered). Independently verified (PAR-786's own
- * investigation, findings F-2a/F-2b/F-10): before this, `readCache`'s content half had no
- * `lstat` guard at all (F-2a: a symlinked `.md` was followed and its target's content returned
- * verbatim) and no size ceiling (F-10: a planted 31 MB `.md` was read wholesale), `writeCache`
- * could be made to write through a symlinked root with no warning until a much later, unrelated
- * eviction sweep happened to fire, by which point the sweep's own wording ("the link was not
- * followed") was already false (N-b1), and `touchCache` (reachable on every 304 revalidation)
- * had no root/library-directory guard at all, only a symlink-safe `.meta.json` read.
+ * `dropFollowedPageCache` apply to DELETION, applied to ordinary reads and writes of
+ * this one cache too (not the rest of the cache directory — see the README's own scope note
+ * for what is and is not covered). Without these guards, `readCache`'s content half would
+ * follow a symlinked `.md` and return its target's content verbatim, and would read a planted
+ * 31 MB `.md` wholesale; `writeCache` could be made to write through a symlinked root with no
+ * warning until a much later, unrelated eviction sweep happened to fire, by which point the
+ * sweep's own wording ("the link was not followed") would already be false; and `touchCache`
+ * (reachable on every 304 revalidation) would have only a symlink-safe `.meta.json` read.
  *
  * The size-ceiling PROOF that `readFileSync` is never even called for an oversized file, and the
  * `MAX_CACHED_CONTENT_BYTES >= PRIMARY_DOC_MAX_BYTES` drift tripwire, live in
@@ -1108,10 +1100,10 @@ describe("D-71 (PAR-749) — call-site enumeration: every `.meta.json` reader is
  * `readFileSync` to count calls, and `vi.mock` applies file-wide, so keeping it separate avoids
  * wrapping every `readFileSync` call this (much larger) file's ~800 other lines of tests make.
  */
-describe("PAR-786 — cache root/content-file symlink and size hardening", () => {
+describe("cache root/content-file symlink and size hardening", () => {
   const URL_ = "https://react.dev/llms.txt";
 
-  describe("Attack 1 (F-2a): readCache never follows a symlinked content file", () => {
+  describe("readCache never follows a symlinked content file", () => {
     it("a .md replaced with a symlink to a sibling secret file is refused, not served", () => {
       writeCache("react", URL_, "# React, the real cached document");
       const libraryDir = join(dir, libDirName("react"));
@@ -1171,7 +1163,7 @@ describe("PAR-786 — cache root/content-file symlink and size hardening", () =>
     });
   });
 
-  describe("touchCache gets the same root/library-directory guard as readCache (security-architect finding, PAR-786 follow-up)", () => {
+  describe("touchCache gets the same root/library-directory guard as readCache", () => {
     it("touchCache is a no-op, not a throw, through a symlinked cache root, even when the target holds a genuinely matching entry", () => {
       const home = mkdtempSync(join(tmpdir(), "vibectx-userfiles-"));
       const parent = mkdtempSync(join(tmpdir(), "vibectx-linkroot-"));
@@ -1238,7 +1230,7 @@ describe("PAR-786 — cache root/content-file symlink and size hardening", () =>
     });
   });
 
-  describe("Attack 2 (F-2b/N-b1): writeCache refuses a symlinked cache root, before writing anything (mutation target: writeCache's root-lstat check, existsAsNonDirectory)", () => {
+  describe("writeCache refuses a symlinked cache root, before writing anything (mutation target: writeCache's root-lstat check, existsAsNonDirectory)", () => {
     it("creates nothing inside the symlink's target, and warns with text that is true at the moment it is printed", () => {
       const target = mkdtempSync(join(tmpdir(), "vibectx-target-"));
       const parent = mkdtempSync(join(tmpdir(), "vibectx-linkroot-"));
@@ -1259,9 +1251,9 @@ describe("PAR-786 — cache root/content-file symlink and size hardening", () =>
         // so "listing the symlink path" is exactly "listing the target", already asserted above.
         expect(readCache("react", URL_, 168)).toBeUndefined(); // nothing was cached at all
         expect(said).toHaveLength(1);
-        // The warning must say something TRUE and SPECIFIC — not the sweep-time wording this
-        // finding (N-b1) was filed against ("the link was not followed"), which was false by the
-        // time it was printed there because the write had already gone through. Here the check
+        // The warning must say something TRUE and SPECIFIC — not the sweep-time wording ("the
+        // link was not followed"), which would be false by the time it was printed there
+        // because the write had already gone through. Here the check
         // runs BEFORE any write is attempted, so "nothing was written" is actually true.
         expect(said[0]).toContain("symlink");
         expect(said[0]).toContain("Nothing was written");
@@ -1274,7 +1266,7 @@ describe("PAR-786 — cache root/content-file symlink and size hardening", () =>
     });
 
     it("dedupes PER DISTINCT ROOT, not with a single process-global flag: repeats to the same bad root print nothing new, but a second, genuinely different bad root still gets its own warning", () => {
-      // code-reviewer, S3: a test that only ever exercises ONE bad root cannot tell a per-root
+      // A test that only ever exercises ONE bad root cannot tell a per-root
       // `Set` apart from a single global boolean — both suppress every repeat equally. Only a
       // SECOND, distinct root proves the dedupe is keyed by root: a global-boolean
       // implementation would (wrongly) suppress the warning for root B too, once root A had
@@ -1333,8 +1325,8 @@ describe("PAR-786 — cache root/content-file symlink and size hardening", () =>
     });
 
     /**
-     * code-reviewer, S2 — swapping `existsAsNonDirectory(root)` for `isSymlinkAt(root)` at the
-     * ROOT check left every other test in this suite green, because nothing else ever set
+     * Swapping `existsAsNonDirectory(root)` for `isSymlinkAt(root)` at the
+     * ROOT check would leave every other test in this suite green, because nothing else ever sets
      * `VIBECTX_CACHE_DIR` to a plain (non-symlink) file. Pins the CURRENT, deliberately broader
      * behaviour directly: ANY non-directory at the root is refused the same way a symlink is —
      * see the comment on `writeCache`'s own root check for why this is allowed to differ from
@@ -1396,7 +1388,7 @@ describe("PAR-786 — cache root/content-file symlink and size hardening", () =>
     });
   });
 
-  describe("size ceiling on read (F-10) (mutation target: readBoundedRegularFile's isFile()/size check)", () => {
+  describe("size ceiling on read (mutation target: readBoundedRegularFile's isFile()/size check)", () => {
     it("a content file at exactly MAX_CACHED_CONTENT_BYTES still reads normally", () => {
       writeCache("react", URL_, "x".repeat(MAX_CACHED_CONTENT_BYTES));
 
@@ -1432,8 +1424,8 @@ describe("PAR-786 — cache root/content-file symlink and size hardening", () =>
 });
 
 
-describe("PAR-1045: sibling-covered descriptor controls also have direct cache assertions", () => {
-  it("PAR-1045: no-follow open refuses a swapped symlink before reading", async () => {
+describe("sibling-covered descriptor controls also have direct cache assertions", () => {
+  it("no-follow open refuses a swapped symlink before reading", async () => {
     if (process.platform === "win32") return;
     const actual = await vi.importActual<typeof import("node:fs")>("node:fs");
     const path = join(dir, "content.md"); const outside = join(dir, "target.md"); writeFileSync(path, "original"); writeFileSync(outside, "target");
@@ -1442,17 +1434,17 @@ describe("PAR-1045: sibling-covered descriptor controls also have direct cache a
     open.mockImplementationOnce(((file, flags) => { flagsSeen = Number(flags); rmSync(path); symlinkSync(outside, path); return actual.openSync(file, flags); }) as typeof instrumentedFs.openSync);
     expect(readBoundedRegularFile(path, 100)).toBeUndefined(); expect(flagsSeen & actual.constants.O_NOFOLLOW).not.toBe(0);
   });
-  it("PAR-1045: descriptor identity rejects a different regular file", async () => {
+  it("descriptor identity rejects a different regular file", async () => {
     const actual = await vi.importActual<typeof import("node:fs")>("node:fs"); const path = join(dir, "first.md"); const other = join(dir, "other.md"); writeFileSync(path, "first"); writeFileSync(other, "other");
     expect(readBoundedRegularFile(path, 100)).toBe("first"); vi.mocked(instrumentedFs.openSync).mockImplementationOnce(((_file, flags) => actual.openSync(other, flags)) as typeof instrumentedFs.openSync);
     expect(readBoundedRegularFile(path, 100)).toBeUndefined();
   });
-  it("PAR-1045: descriptor regular-file guard runs after a valid lstat", async () => {
+  it("descriptor regular-file guard runs after a valid lstat", async () => {
     const actual = await vi.importActual<typeof import("node:fs")>("node:fs"); const path = join(dir, "content.md"); writeFileSync(path, "body"); expect(readBoundedRegularFile(path, 100)).toBe("body");
     vi.mocked(instrumentedFs.fstatSync).mockImplementationOnce(((fd) => { const stat = actual.fstatSync(fd); stat.isFile = () => false; return stat; }) as typeof instrumentedFs.fstatSync);
     expect(readBoundedRegularFile(path, 100)).toBeUndefined();
   });
-  it("PAR-1045: descriptor byte ceiling refuses growth after a valid lstat", async () => {
+  it("descriptor byte ceiling refuses growth after a valid lstat", async () => {
     const actual = await vi.importActual<typeof import("node:fs")>("node:fs"); const path = join(dir, "content.md"); writeFileSync(path, "1234567890"); expect(readBoundedRegularFile(path, 20)).toBe("1234567890");
     vi.mocked(instrumentedFs.openSync).mockImplementationOnce(((file, flags) => { writeFileSync(path, "x".repeat(21)); return actual.openSync(file, flags); }) as typeof instrumentedFs.openSync);
     expect(readBoundedRegularFile(path, 20)).toBeUndefined();

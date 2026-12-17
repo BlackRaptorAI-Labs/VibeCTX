@@ -11,15 +11,15 @@ import { redactPathsForWarning, writeStderrWarning } from "./redact-paths.js";
 import { MAX_NAME_LENGTH } from "./package-names.js";
 
 /**
- * PAR-659 — the inverted index behind cross-library `search`: `<cacheRoot>/index.json`, shape
+ * The inverted index behind cross-library `search`: `<cacheRoot>/index.json`, shape
  * `{ schemaVersion: 1, retrievalVersion: 2, libraries: { "<name>": { url, fetchedAt, hash, lengths, postings } } }`.
  *
- * D-33 — THE INDEX IS A DERIVED CACHE, NEVER A SOURCE OF TRUTH. It exists only so `search`
+ * THE INDEX IS A DERIVED CACHE, NEVER A SOURCE OF TRUTH. It exists only so `search`
  * does not re-tokenize 30 × llms-full.txt on every call; every byte it holds can be rebuilt
  * from the document cache, and nothing it holds is ever rendered.
  *
  * What that costs it, deliberately: a posting list carries NO TEXT. Per document it stores
- * the source URL, the document's `fetchedAt` and a content hash — the three D-33 asks for —
+ * the source URL, the document's `fetchedAt` and a content hash — its three provenance fields —
  * plus, per section, one number (its token length) and, per term, the sections it occurs in
  * with their weighted frequency. Heading paths and bodies are NOT stored. `search` validates
  * the cached document stat and re-splits its verified body to render, so every character comes from
@@ -34,9 +34,9 @@ import { MAX_NAME_LENGTH } from "./package-names.js";
  * `hash` AND its `url` is the URL being served. Anything else — a stale entry, a hand-edited
  * one, a planted one, a document refreshed behind the index's back — is IGNORED and the
  * document is re-tokenized on the spot (slower, correct), then written back best effort. A
- * write failure is a note, never a failed search (D-13).
+ * write failure is a note, never a failed search.
  *
- * (2) The RETRIEVAL VERSION (D-38). The hash proves the DOCUMENT is unchanged, which is
+ * (2) The RETRIEVAL VERSION. The hash proves the DOCUMENT is unchanged, which is
  * precisely why a change to the tokenizer, the stemmer, `splitSections` or the field weights
  * slips past it: same bytes, different tokens, and the postings on disk answer a query that no
  * longer asks for them. The envelope therefore carries `retrievalVersion`, and a file whose
@@ -46,22 +46,22 @@ import { MAX_NAME_LENGTH } from "./package-names.js";
  * inside `postings` are self-consistent but not tied to the document, so a hash-matching
  * PLANTED index can claim sections the document does not have. `search` therefore counts and
  * renders only sections `splitSections` actually produces, so a phantom section can be neither
- * shown nor counted; the residue is mis-ranking, which D-33 already calls a quality bug rather
+ * shown nor counted; the residue is mis-ranking, which is a quality bug (see above) rather
  * than a disclosure.
  *
  * File discipline is the one every store in the cache directory shares (`atomic-store.ts`):
  * temp file + rename on write; validate-on-read against the rule each field actually has,
  * with a bad ENTRY dropped and a bad ENVELOPE rejecting the whole file; a NEWER
- * `schemaVersion` on disk is never overwritten (K2).
+ * `schemaVersion` on disk is never overwritten.
  *
- * D-34 — WHAT GETS INDEXED. Only libraries the current registry knows (curated, config or
+ * WHAT GETS INDEXED. Only libraries the current registry knows (curated, config or
  * resolved), and only their PRIMARY cached document — never a followed index page, which is
  * per-query and would make the file unbounded. One posting list per library.
  */
 
 /** Bumped when a key is renamed, removed or changes meaning — and when the WEIGHTING changes,
  *  because a posting list scored under different field weights is silently wrong rather than
- *  unreadable. Version 1 is the first shipped shape (0.2.0). */
+ *  unreadable. Version 1 is the first shipped shape. */
 export const SEARCH_INDEX_SCHEMA_VERSION = 1;
 
 const FILE_NAME = "index.json";
@@ -69,18 +69,18 @@ const FILE_NAME = "index.json";
 /** Largest document that is INDEXED. Above this, `search` tokenizes it at query time and says
  *  so for that library — the posting list for a document this size is itself megabytes, and the
  *  time to write it is time the search is not answering. ASSUMED: the largest primary document
- *  seen in the wild is Prisma's ~5 MB llms-full.txt (CITED: PAR-706 rework note), so 8 MiB
+ *  seen in the wild is Prisma's ~5 MB llms-full.txt, so 8 MiB
  *  leaves headroom while keeping the file bounded. */
 export const MAX_INDEXED_DOC_BYTES = 8 * 1024 * 1024;
 
-/** Largest index file that is READ — and, since D-40, the largest that is WRITTEN. Above it the
- *  file is refused whole and every document is tokenized at query time. ASSUMED: 30 libraries ×
+/** Largest index file that is READ — and the largest that is WRITTEN (`serialiseIndex`).
+ *  Above it the file is refused whole and every document is tokenized at query time. ASSUMED: 30 libraries ×
  *  a posting list for an 8 MiB document is far under this, so anything larger is a mistake or a
  *  plant, and parsing it would cost more than rebuilding it.
  *
  *  ONE constant on purpose: a write limit above the read limit is a cache that poisons itself,
- *  which is exactly what PAR-659's security gate MEASURED before D-40 (a 74,686,064-byte file
- *  written, then refused by every read, for ever). */
+ *  which is exactly what was MEASURED without the write cap (a 74,686,064-byte file written,
+ *  then refused by every read, for ever). */
 export const MAX_INDEX_FILE_BYTES = 64 * 1024 * 1024;
 
 /** Documents one `search` call may tokenize (a cold cache, a refreshed library, a hash
@@ -106,26 +106,26 @@ export interface IndexedDocument {
    *  serving another URL for the library; never rendered directly (it also feeds the `Source:`
    *  stamp `search.ts` builds — see `groupHeader` — which redacts independently of this).
    *
-   *  PAR-806 (Phase 4) — REDACTED (query, fragment, userinfo stripped via the shared
+   *  REDACTED (query, fragment, userinfo stripped via the shared
    *  `redactUrlForDisplay`) at write time (`indexDocument`, below), closing this file as a
    *  disk site for a token-bearing config URL. This DOES narrow the correctness gate's own
    *  discriminating power on the query-string dimension specifically: `search.ts`'s own
    *  read-side check now compares `stored.url === redactUrlForDisplay(currentCandidateUrl)`
    *  rather than the raw candidate — two candidate URLs for the SAME library differing only by
-   *  query string are no longer told apart by this field alone. Judged acceptable and disclosed
-   *  (docs/decisions.md), unlike the analogous cache-meta/`readCache` identity-check design: this field is never
+   *  query string are no longer told apart by this field alone. Judged acceptable and disclosed,
+   *  unlike the analogous cache-meta/`readCache` identity-check design: this field is never
    *  the PRIMARY defense against serving the wrong document (the CONTENT HASH is, per this
    *  file's own "two gates" comment above), a library has exactly one active candidate URL at a
    *  time rather than two live variants competing for the same posting list, and the worst case
    *  of a stale/wrong match here is a slower, re-tokenized search — never wrong content shown,
-   *  since every rendered character comes from the verified CACHED DOCUMENT by content hash
-   *  (D-33), not from this field. */
+   *  since every rendered character comes from the verified CACHED DOCUMENT by content hash,
+   *  not from this field. */
   url: string;
   /**
    * When this entry was written — provenance only. Never rendered, and it gates nothing: the
    * HASH is what decides whether an entry may be used.
    *
-   * K2, the divergence stated rather than left to be discovered: this field carries TWO
+   * The divergence stated rather than left to be discovered: this field carries TWO
    * meanings depending on which writer produced the entry. `warm` and the startup autowarm
    * hold the cache meta, so they pass the document's own `fetchedAt` — when the document was
    * fetched. `get_docs` and `resolvePackage` hold the text but not its meta, so they let it
@@ -156,9 +156,10 @@ export function searchIndexPath(): string {
   return join(cacheRoot(), FILE_NAME);
 }
 
-/** The content hash D-33 requires: the first 16 hex characters of SHA-256 over the document
- *  text. 64 bits of collision resistance for a local cache whose only writer is this tool —
- *  the hash detects a document that CHANGED, and shortens the file by 48 characters per entry. */
+/** The content hash the index records: the first 16 hex characters of SHA-256 over the document
+ *  text: a 64-bit digest, so about 32 bits of generic collision resistance. That is enough for a
+ *  local cache whose only writer is this tool: the hash detects a document that CHANGED, and it
+ *  shortens the file by 48 characters per entry. */
 export function documentHash(text: string): string {
   return createHash("sha256").update(text, "utf8").digest("hex").slice(0, 16);
 }
@@ -204,7 +205,7 @@ export function indexDocument(url: string, text: string, fetchedAt: string, sect
       if (numbers > MAX_POSTING_NUMBERS_PER_DOC) return undefined;
     }
   }
-  // PAR-806 (Phase 4) — redacted before it ever reaches disk; see `IndexedDocument.url`'s own
+  // Redacted before it ever reaches disk; see `IndexedDocument.url`'s own
   // comment for what this does and does not weaken.
   return { url: redactUrlForDisplay(url), fetchedAt, hash: documentHash(text), lengths, postings };
 }
@@ -225,7 +226,7 @@ function isPositiveInt(v: unknown, max: number): v is number {
 }
 
 /**
- * Validate one persisted document entry (D-33). Every field is re-checked against the rule
+ * Validate one persisted document entry. Every field is re-checked against the rule
  * that field actually has; ANY failure drops the whole ENTRY, because a posting list that is
  * wrong in one place ranks wrongly everywhere:
  *
@@ -295,19 +296,18 @@ function jsonProblem(e: unknown): string {
  * unparsable or foreign-version file simply loads as EMPTY with a `problem` line, and `search`
  * carries on by tokenizing what it needs.
  *
- * Envelope failures reject the whole file (K1): not an object, `schemaVersion` ≠ ours,
+ * Envelope failures reject the whole file: not an object, `schemaVersion` ≠ ours,
  * `libraries` not an object. Entry failures drop that library only.
  *
- * PAR-859 — the type check and the size check are now ONE `lstatSync` call, not `statSync`
+ * The type check and the size check are ONE `lstatSync` call, not `statSync`
  * (which FOLLOWS a symlink) followed by a separate read: mirrors `cache-meta.ts`'s
  * `readMetaFile`, the established idiom in this codebase for "one `lstat` does double duty for
  * both the type check and the size check, not two syscalls". A symlink (or, the same check,
  * anything else non-regular — a directory, most plausibly) at `index.json`'s own path is treated
  * as an ANOMALY, the same as an oversized file or a wrong schema version below, WITH a `problem`
- * note — corrected from an earlier version of this comment (code-reviewer, Phase 1b review round)
- * that claimed the SAME leak-prevention reasoning as the JSON-parse-error branch below justified
- * staying silent instead. That claim did not hold up: the parse-error branch's actual concern is
- * that V8's syntax-error message quotes BYTES FROM THE FILE verbatim (a real content leak); a
+ * note. The leak-prevention reasoning of the JSON-parse-error branch below does not justify
+ * staying silent here: that branch's actual concern is that V8's syntax-error message quotes
+ * BYTES FROM THE FILE verbatim (a real content leak); a
  * symlink/non-regular-file refusal leaks no content at all — there is nothing to scrub. The
  * oversized-file branch immediately below names index.json and its byte size without exposing
  * its local path. Naming an anomalous condition does not require leaking filesystem locations. This project's own convention (`CONTRIBUTING.md`: "fallbacks
@@ -316,10 +316,10 @@ function jsonProblem(e: unknown): string {
  * "no file yet" state (which stays silent, below — that is a normal state, not a fallback), it is
  * exactly the kind of anomaly this function's other branches already name.
  */
-function readIndexUnmemoized(): LoadedIndex {
+export function readIndex(): LoadedIndex {
   const path = searchIndexPath();
   const empty = new Map<string, IndexedDocument>();
-  // PAR-859 (code-reviewer, Phase 1b review round, BLOCKING) — `lstat` on the joined path below
+  // `lstat` on the joined path below
   // only inspects the LEAF (`index.json` itself); a symlinked cache ROOT (an intermediate path
   // component) whose target genuinely holds a real `index.json` is resolved for traversal
   // regardless, so the leaf check alone never sees it. `isRealDirectory(cacheRoot())` (`cache.ts`,
@@ -345,10 +345,15 @@ function readIndexUnmemoized(): LoadedIndex {
     return { libraries: empty, problem: `search index ignored: index.json is ${stat.size} bytes, over the ${MAX_INDEX_FILE_BYTES}-byte limit` };
   }
   let parsed: unknown;
+  let source: string;
   try {
-    parsed = JSON.parse(readFileSync(path, "utf8"));
+    source = readFileSync(path, "utf8");
+    // Metadata can stay identical across rapid same-size writes. Reuse only the
+    // validated contents themselves, after the root/type/size checks above.
+    if (parsedMemo?.path === path && parsedMemo.source === source) return cloneLoaded(parsedMemo.loaded);
+    parsed = JSON.parse(source);
   } catch (e) {
-    // S2 / the D-22 precedent: the POSITION, and nothing from the file. Every V8 syntax-error
+    // The POSITION, and nothing from the file (as config.ts does). Every V8 syntax-error
     // message quotes a run of the offending source ("Unexpected token 'S', \"SUPERSECRE\"... is
     // not valid JSON"), and this note is rendered into an MCP response — so a symlinked or
     // hand-placed index.json would leak its first bytes to the model. The message is discarded.
@@ -363,7 +368,7 @@ function readIndexUnmemoized(): LoadedIndex {
       problem: `search index ignored: schemaVersion ${String(parsed.schemaVersion)} (this version reads ${SEARCH_INDEX_SCHEMA_VERSION})`,
     };
   }
-  // D-38: postings written by a different tokenizer, stemmer, splitter or field weighting
+  // Postings written by a different tokenizer, stemmer, splitter or field weighting
   // describe the same bytes under different terms — the hash cannot see it, so the version
   // does. Refused WHOLE and rebuilt, exactly as a stale hash is.
   if (parsed.retrievalVersion !== RETRIEVAL_VERSION) {
@@ -386,18 +391,12 @@ function readIndexUnmemoized(): LoadedIndex {
     }
     libraries.set(key, doc);
   }
-  return dropped > 0 ? { libraries, problem: `search index: ${dropped} invalid entr${dropped === 1 ? "y" : "ies"} dropped; rebuilt as needed` } : { libraries };
+  const loaded = dropped > 0 ? { libraries, problem: `search index: ${dropped} invalid entr${dropped === 1 ? "y" : "ies"} dropped; rebuilt as needed` } : { libraries };
+  parsedMemo = { path, source, loaded };
+  return cloneLoaded(loaded);
 }
 
-let parsedMemo: { path: string; stamp: string; loaded: LoadedIndex } | undefined;
-
-function indexStat(path: string): string | undefined {
-  try {
-    const stat = lstatSync(path, { bigint: true });
-    if (!stat.isFile() || stat.size > BigInt(MAX_INDEX_FILE_BYTES)) return undefined;
-    return `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}`;
-  } catch { return undefined; }
-}
+let parsedMemo: { path: string; source: string; loaded: LoadedIndex } | undefined;
 
 /** Callers edit their own maps; they cannot corrupt the next reader's parsed cache. */
 function cloneLoaded(loaded: LoadedIndex): LoadedIndex {
@@ -405,19 +404,6 @@ function cloneLoaded(loaded: LoadedIndex): LoadedIndex {
     ...doc, lengths: doc.lengths.slice(),
     postings: new Map<string, number[]>([...doc.postings].map(([term, list]) => [term, list.slice()])),
   }])) };
-}
-
-/** Reuse validated JSON only at the same real-root, regular-file stat. Nanosecond
- * ctime also invalidates same-size edits whose mtime was restored by another writer. */
-export function readIndex(): LoadedIndex {
-  const path = searchIndexPath();
-  const stamp = isRealDirectory(cacheRoot()) ? indexStat(path) : undefined;
-  if (!stamp) { parsedMemo = undefined; return readIndexUnmemoized(); }
-  if (parsedMemo?.path === path && parsedMemo.stamp === stamp) return cloneLoaded(parsedMemo.loaded);
-  const loaded = readIndexUnmemoized();
-  if (indexStat(path) === stamp) parsedMemo = { path, stamp, loaded };
-  else parsedMemo = undefined;
-  return cloneLoaded(loaded);
 }
 
 /** Serialise one entry with its keys in the documented order and its terms sorted. */
@@ -435,11 +421,11 @@ const ENVELOPE_HEAD = `{"schemaVersion":${SEARCH_INDEX_SCHEMA_VERSION},"retrieva
 const ENVELOPE_TAIL = "}}";
 
 /**
- * D-40 — THE INDEX CAN NEVER POISON ITSELF. `writeIndex` refuses to emit a file larger than
+ * THE INDEX CAN NEVER POISON ITSELF. `writeIndex` refuses to emit a file larger than
  * the `MAX_INDEX_FILE_BYTES` that `readIndex` refuses; when the payload is over, the LARGEST
  * entries are shed until it is not, and the caller is told which libraries went and why.
  *
- * MEASURED before this existed: `search` over seven large documents wrote a 74,686,064-byte
+ * MEASURED without this cap: `search` over seven large documents wrote a 74,686,064-byte
  * index that every later read then refused — permanently. Each subsequent search re-tokenized
  * all seven documents and rewrote the same 74.7 MB, 21.5 s per search, for ever. The index is
  * a cache whose whole purpose is to be cheaper than not having it; a cache that can write
@@ -479,11 +465,11 @@ function serialiseIndex(libraries: Map<string, IndexedDocument>): { text: string
 
 /**
  * Write the index atomically (temp file + rename). Returns false, with a note via `warn`, when
- * the file on disk belongs to a NEWER schema version — that file is not ours to rewrite (K2) —
+ * the file on disk belongs to a NEWER schema version — that file is not ours to rewrite —
  * and false when the write itself fails, because an unwritable cache must cost a slower search
- * and nothing else (D-13). Never throws.
+ * and nothing else. Never throws.
  *
- * D-40: what is emitted is always small enough for `readIndex` to accept; `onShed` reports the
+ * What is emitted is always small enough for `readIndex` to accept; `onShed` reports the
  * libraries dropped to keep it so, for the caller that has somewhere to say it.
  */
 export function writeIndex(
@@ -493,11 +479,11 @@ export function writeIndex(
 ): boolean {
   const path = searchIndexPath();
   try {
-    // PAR-805: owner-only (0700), and warns once if the root pre-existed looser. Wrapped: this
+    // Owner-only (0700), and warns once if the root pre-existed looser. Wrapped: this
     // module's own `warn` default has no trailing newline, unlike `ensureCacheRoot`'s own
     // (`toStderr`) — see `resolved-store.ts`'s identical wrap for the full reasoning.
     //
-    // PAR-859: checked explicitly and returned early on refusal, rather than left to the
+    // Checked explicitly and returned early on refusal, rather than left to the
     // surrounding try/catch (which already returns `false` on any exception) — `ensureCacheRoot`
     // refusing a symlink does not throw, so relying on the catch here would silently mask the
     // refusal as an ordinary write failure rather than the specific one it is.
@@ -511,7 +497,7 @@ export function writeIndex(
     }
     const { text, shed } = serialiseIndex(libraries);
     if (shed.length > 0) {
-      // D-42: remember WHAT was shed and for WHICH text, so the next caller neither rebuilds
+      // Remember WHAT was shed and for WHICH text, so the next caller neither rebuilds
       // that posting list nor hands it back to be shed again (see `shedInThisProcess`).
       for (const name of shed) shedMemo.set(name, libraries.get(name)!.hash);
       warn(
@@ -519,7 +505,7 @@ export function writeIndex(
       );
       onShed?.(shed);
     }
-    // PAR-805 (F-7 file-mode half): owner-only, self-healing across every write.
+    // Owner-only, self-healing across every write.
     writeAtomic(path, text, { mode: 0o600 });
     return true;
   } catch (e) {
@@ -529,7 +515,7 @@ export function writeIndex(
 }
 
 /**
- * D-34 — what `refresh` does to the index: DELETE the library's posting list and write the
+ * What `refresh` does to the index: DELETE the library's posting list and write the
  * file back. The next write (warm, autowarm, get_docs) or the next `search` rebuilds it from
  * whatever the cache then holds. Deleting rather than rebuilding here is deliberate: refresh
  * may fail, and an entry deleted is an entry that cannot be stale, while an entry rebuilt from
@@ -542,7 +528,7 @@ export function invalidateIndex(library: string, warn: (message: string) => void
   const { libraries } = readIndex();
   if (!libraries.delete(key)) return false;
   memo.delete(key);
-  shedMemo.delete(key); // D-42: a refreshed library is a new document, not a settled verdict
+  shedMemo.delete(key); // a refreshed library is a new document, not a settled verdict
   return writeIndex(libraries, warn);
 }
 
@@ -551,13 +537,14 @@ export function invalidateIndex(library: string, warn: (message: string) => void
  * last wrote. Without it, every get_docs call on a warm cache would parse the whole index file to
  * discover it had nothing to do. Reset by `resetSearchIndexMemo` (tests).
  *
- * PAR-803 — keyed by `(hash, url)`, not hash alone: a library whose URL changes (a curated
- * `urls` reorder, a re-resolution to a different candidate) while its content happens to be
- * byte-identical used to short-circuit on the hash match alone and never get re-offered to the
+ * Keyed by `(hash, url)`, not hash alone: keyed on the hash alone, a library whose URL changes
+ * (a curated `urls` reorder, a re-resolution to a different candidate) while its content happens
+ * to be byte-identical would short-circuit on the hash match and never get re-offered to the
  * index under the new URL — `readIndex`'s own read-time gate (`stored.url === url &&
  * stored.hash === hash`, `search.ts`) would still correctly REFUSE to serve the stale URL's
- * entry, so this degraded to slower query-time tokenization on every search, never wrong content
- * — but it defeated the whole point of this memo for that library until the process restarted.
+ * entry, so this would degrade to slower query-time tokenization on every search, never wrong
+ * content — but it would defeat the whole point of this memo for that library until the process
+ * restarted.
  * Comparing the REDACTED url (the same form `IndexedDocument.url`/`existing.url` already store
  * and compare — see that field's own comment) rather than the raw candidate, for the identical
  * reason `add()`'s `existing.url === redactUrlForDisplay(url)` check already redacts.
@@ -565,11 +552,11 @@ export function invalidateIndex(library: string, warn: (message: string) => void
 const memo = new Map<string, { hash: string; url: string }>();
 
 /**
- * D-42 — THE OTHER HALF OF D-40: library → the hash of the text `writeIndex` SHED for it in
- * this process. D-40 stopped the index writing a file it would then refuse to read; it did not
- * stop the caller one level up rebuilding the shed posting list on every call and handing it
- * back to be shed again — which re-serialised and rewrote the WHOLE file each time for no
- * change at all. MEASURED by PAR-659's security gate: 64,016,652 bytes rewritten in 14.5–14.7 s
+ * THE OTHER HALF OF THE WRITE CAP: library → the hash of the text `writeIndex` SHED for it in
+ * this process. The cap stops the index writing a file it would then refuse to read; it does
+ * not stop the caller one level up rebuilding the shed posting list on every call and handing
+ * it back to be shed again — which re-serialises and rewrites the WHOLE file each time for no
+ * change at all. MEASURED without this memo: 64,016,652 bytes rewritten in 14.5–14.7 s
  * per search, indefinitely.
  *
  * Keyed by HASH, not by name alone, so a library whose document is later refreshed (or shrinks)
@@ -598,24 +585,24 @@ export function resetSearchIndexMemo(): void {
 }
 
 /**
- * R2 — ONE RUN, ONE READ. `warm` and the startup autowarm write thirty primary documents in a
- * row; calling `indexCachedDocument` per library parsed the whole index file thirty times to
- * discover, thirty times, that there was nothing to do. MEASURED: 7,529 ms added to an
+ * ONE RUN, ONE READ. `warm` and the startup autowarm write thirty primary documents in a
+ * row; calling `indexCachedDocument` per library parses the whole index file thirty times to
+ * discover, thirty times, that there is nothing to do. MEASURED: 7,529 ms added to an
  * already-fresh 30-library / 150 MB warm for zero index change.
  *
  * A session reads the file ONCE (lazily, on the first library that the in-process memo cannot
  * answer for), builds posting lists as documents arrive, and writes ONCE at the end. `flush()`
  * is safe to call more than once and does nothing when nothing changed. Nothing here throws:
- * the index is derived, so a failure leaves the caller's own result untouched (D-13).
+ * the index is derived, so a failure leaves the caller's own result untouched.
  *
  * The final write re-reads first — one extra read per run, not per library — which NARROWS the
  * window in which a concurrent writer (another `vibectx` process, a `get_docs` in the same run)
  * can lose an entry: from "first `add()` to `flush()`" (a whole warm loop) down to "re-read to
- * rename" (one serialise plus one write). It does not CLOSE it (F-3, PAR-740): the read-then-
+ * rename" (one serialise plus one write). It does not CLOSE it: the read-then-
  * write is UNLOCKED and the write replaces the WHOLE map, so any entry another process commits
  * inside that narrower window is lost — its own library or one this session never touched alike
  * — last writer wins, the identical limitation `resolved-store.ts` states for its own record.
- * (A re-read entry can also fail to reach disk for an unrelated reason: D-40 shedding, below.)
+ * (A re-read entry can also fail to reach disk for an unrelated reason: write-cap shedding, below.)
  * Never a corrupt file either way (`writeAtomic`'s temp-file-plus-rename); acceptable for the
  * single-user local tool this is. Closing the window for real means locking the index write —
  * more machinery, and a stale-lock failure mode of its own — a design decision this comment
@@ -625,8 +612,8 @@ export interface IndexSession {
   /** Offer one primary cached document to the index. Cheap when it is already indexed. */
   add(library: string, url: string, text: string, fetchedAt?: string): void;
   /**
-   * A3 (PAR-716) — mark a library's entry for removal, batched into this session's one
-   * flush instead of `invalidateIndex`'s own read+write. Same D-34 intent: a caller about to
+   * Mark a library's entry for removal, batched into this session's one flush instead of
+   * `invalidateIndex`'s own read+write. Same intent as `invalidateIndex`: a caller about to
    * attempt work that might fail marks the OLD entry gone first, so a failure leaves nothing
    * stale rather than something rebuilt from a document that was never replaced. An `add()`
    * for the same library later in this session — the success case — supersedes the removal;
@@ -643,12 +630,12 @@ export function openIndexSession(
 ): IndexSession {
   let snapshot: Map<string, IndexedDocument> | undefined;
   const pending = new Map<string, { doc: IndexedDocument; hash: string } | "remove">();
-  // PAR-746 (F-9, SF-3) — the matching-`existing` fast path below used to call `memo.set`
-  // immediately, before this session even knew whether ITS OWN `flush()` would shed the entry
-  // (D-40, largest-first, over the whole re-read map, not just `pending`). `confirmed` defers
-  // that: a key lands here instead of in `memo` directly, and `flush()` — the one place that
-  // actually knows what got shed — is what commits it to `memo`, exactly the same way it
-  // already does for `pending`. See `flush()` for the other half.
+  // The matching-`existing` fast path below must not call `memo.set` immediately, before this
+  // session even knows whether ITS OWN `flush()` will shed the entry (the write cap,
+  // largest-first, over the whole re-read map, not just `pending`). `confirmed` defers that: a
+  // key lands here instead of in `memo` directly, and `flush()` — the one place that actually
+  // knows what got shed — is what commits it to `memo`, exactly the same way it does for
+  // `pending`. See `flush()` for the other half.
   const confirmed = new Map<string, { hash: string; url: string }>();
   return {
     add(library, url, text, fetchedAt) {
@@ -657,46 +644,43 @@ export function openIndexSession(
       try {
         const hash = documentHash(text);
         const supersedesRemoval = pending.get(key) === "remove";
-        // PAR-803 — both the hash AND the (redacted) url must match this process's last-written
+        // Both the hash AND the (redacted) url must match this process's last-written
         // memo for the short-circuit to be valid; see `memo`'s own comment above.
         const memoed = memo.get(key);
         if (!supersedesRemoval && memoed?.hash === hash && memoed?.url === redactUrlForDisplay(url)) return;
         snapshot ??= readIndex().libraries; // the ONE read
         const existing = snapshot.get(key);
-        // security-architect S1 (Phase 4 round 2) — `existing.url` is REDACTED on disk
-        // (`indexDocument`'s own write-time redaction, PAR-806), so comparing it against the
+        // `existing.url` is REDACTED on disk
+        // (`indexDocument`'s own write-time redaction), so comparing it against the
         // RAW `url` this call was offered directly would never match for a query-bearing or
         // normalization-affected URL, even when nothing actually changed — silently forcing a
         // full rebuild (and a full index rewrite) on every `add()` for that library, forever.
-        // Redact `url` the same way before comparing, matching `search.ts`'s own identical fix
-        // for the read-side hash+url gate.
+        // Redact `url` the same way before comparing, matching `search.ts`'s own identical
+        // handling of the read-side hash+url gate.
         if (existing && existing.hash === hash && existing.url === redactUrlForDisplay(url)) {
-          // Round 1 (code-reviewer, S5): the on-disk entry already matches — cancel a pending
+          // The on-disk entry already matches — cancel a pending
           // removal rather than rebuilding an identical posting list. A refresh that finds
           // nothing changed across the whole loop ends this call with `pending` AND
           // `confirmed` both empty, so `flush()` below returns before its own re-read: one
           // read, zero writes, not three and a 16.9 MB rewrite for a no-op.
           //
-          // PAR-746 (F-9, round 2, SF-3 — was "named as a gap not fixed here", now fixed):
-          // `memo` is no longer set here directly. Recorded into `confirmed` instead, so
+          // `memo` is not set here directly. Recorded into `confirmed` instead, so
           // `flush()` can correct it if THIS SAME flush's write ends up shedding the entry —
-          // the fix applies equally to the plain (non-`remove()`) fast path every caller of
-          // `indexCachedDocument`/`openIndexSession` already uses, not only this cancel
-          // branch, per the issue's own scope (fixing one and not the other would leave the
-          // larger, older instance live).
+          // this applies equally to the plain (non-`remove()`) fast path every caller of
+          // `indexCachedDocument`/`openIndexSession` uses, not only this cancel branch.
           //
-          // PAR-746 round 2 (code-reviewer, B1) — `pending` is cleared UNCONDITIONALLY here,
+          // `pending` is cleared UNCONDITIONALLY here,
           // not only when it held "remove": the on-disk entry matches what is offered NOW, so
           // any EARLIER pending build for this same key in this session (a prior `add()` call
           // that computed different content before this one) is superseded and must not survive
-          // to `flush()`. Before this, only the removal case cleared `pending` — a same-session
+          // to `flush()`. Clearing only in the removal case would let a same-session
           // `add(K, textA)` (→ `pending`) followed by `add(K, textB)` matching the on-disk entry
-          // (→ `confirmed`) left BOTH maps holding `K`, and `flush()`'s two commit loops (pending
-          // first, confirmed second) let `confirmed`'s hash win in `memo` even though `pending`'s
-          // content was what actually got written to disk — a `memo` entry pointing at a hash
-          // the file never held under that key. MEASURED not reachable by any current caller
-          // (each call site offers one document per library per session), but reachable through
-          // the exported `IndexSession` API, and the fix is one unconditional delete.
+          // (→ `confirmed`) leave BOTH maps holding `K`, and `flush()`'s two commit loops (pending
+          // first, confirmed second) would let `confirmed`'s hash win in `memo` even though
+          // `pending`'s content was what actually got written to disk — a `memo` entry pointing
+          // at a hash the file never held under that key. MEASURED not reachable by any current
+          // caller (each call site offers one document per library per session), but reachable
+          // through the exported `IndexSession` API, and the guard is one unconditional delete.
           pending.delete(key);
           confirmed.set(key, { hash, url: existing.url });
           return;
@@ -709,9 +693,9 @@ export function openIndexSession(
         // HASH does). A caller that has the cache meta to hand passes it; one that does not
         // (get_docs, which holds the document but not its meta) lets it default to the indexing
         // instant rather than paying a second full read of a multi-megabyte file for a field
-        // nobody reads. K2: the two meanings are documented on `IndexedDocument.fetchedAt`.
+        // nobody reads. The two meanings are documented on `IndexedDocument.fetchedAt`.
         const doc = indexDocument(url, text, fetchedAt ?? new Date().toISOString());
-        if (doc === undefined) return; // too large to index; search tokenizes it at query time (D-36)
+        if (doc === undefined) return; // too large to index; search tokenizes it at query time
         pending.set(key, { doc, hash });
       } catch (e) {
         warn(`vibectx: search index not updated for "${key}": ${redactPathsForWarning(e instanceof Error ? e.message : String(e), cacheRoot())}\n`);
@@ -719,14 +703,14 @@ export function openIndexSession(
     },
     remove(library) {
       const key = library.trim().toLowerCase();
-      // Round 1 (code-reviewer, N1): same guard `add()` applies. Without it an invalid key
+      // Same guard `add()` applies. Without it an invalid key
       // still lands in `pending`, forcing a full read and a 16.9 MB rewrite at `flush()` for a
       // delete that could never have matched anything in the index anyway.
       if (!validLibraryKey(key)) return;
-      // Same reason `invalidateIndex` clears both (D-42): a memo entry from BEFORE this
+      // Same reason `invalidateIndex` clears both: a memo entry from BEFORE this
       // removal must not let a later `add()` in this or a future session believe the hash it
       // is offering is already on disk when this session is about to delete it. `confirmed`
-      // gets the same treatment (PAR-746): a fast-path confirmation from EARLIER in this same
+      // gets the same treatment: a fast-path confirmation from EARLIER in this same
       // session must not survive a `remove()` for the same key — flush() would otherwise
       // re-add a `memo` entry for a library this very flush is about to delete.
       memo.delete(key);
@@ -737,15 +721,15 @@ export function openIndexSession(
     flush() {
       if (pending.size === 0) {
         // This SESSION has nothing to write, so ITS OWN flush could not have just shed a
-        // `confirmed` entry — safe to commit every one of them to `memo`. (Round 2,
-        // code-reviewer, S3: a DIFFERENT, concurrently-open session in this same process could
+        // `confirmed` entry — safe to commit every one of them to `memo`. (A DIFFERENT,
+        // concurrently-open session in this same process could
         // still shed or delete one of these keys via its own write between this session's
         // `add()` calls and this `flush()` — `refresh.ts` holds a session open across a nested
         // `resolvePackage` call that writes independently. That residual is real but pre-existing
         // and not particular to this branch: nothing here reads the file to check, by design —
         // the whole point of this early return is to cost zero I/O when there is nothing to
-        // write.) Skipping this commit entirely (returning early the way this function used to,
-        // with `confirmed` left unset) would silently undo the whole point of the fast path:
+        // write.) Skipping this commit entirely (returning early with `confirmed` left unset)
+        // would silently undo the whole point of the fast path:
         // every future `add()` for these keys would re-pay the "does the existing entry already
         // match" check this session already did, defeating the memo for the common
         // all-cache-warm case its own module comment describes.
@@ -762,19 +746,19 @@ export function openIndexSession(
           if (value === "remove") libraries.delete(key);
           else libraries.set(key, value.doc);
         }
-        // D-42: `writeIndex` returns true when it SHED entries to stay inside the read limit,
+        // `writeIndex` returns true when it SHED entries to stay inside the read limit,
         // so "the file was written" is not "this entry was written". The memo exists to let a
-        // later session skip work that is already ON DISK; recording a shed entry made the next
-        // session short-circuit and report "nothing to do" about a library the file does not
+        // later session skip work that is already ON DISK; recording a shed entry would make the
+        // next session short-circuit and report "nothing to do" about a library the file does not
         // hold. Whether an entry sheds depends on what else is in the file, so it is offered
         // again — the per-process shed memo above is what keeps the SEARCH path from paying
         // for that on every call.
         //
-        // PAR-746 (F-9): `shed` is built from `writeIndex`'s own callback, which reports shed
+        // `shed` is built from `writeIndex`'s own callback, which reports shed
         // names from the WHOLE re-read `libraries` map — including a `confirmed` entry that was
         // never touched by `pending` at all. `confirmed` is checked against it exactly the same
-        // way `pending` is, which is the actual fix: before this, only `pending` was checked,
-        // so a `confirmed` (fast-path) entry shed by this same write had nothing to catch it.
+        // way `pending` is: checking only `pending` would leave a `confirmed` (fast-path) entry
+        // shed by this same write with nothing to catch it.
         const shed = new Set<string>();
         const written = writeIndex(libraries, warn, (names) => {
           for (const name of names) shed.add(name);
@@ -782,7 +766,7 @@ export function openIndexSession(
         });
         if (written) {
           for (const [key, value] of pending) if (value !== "remove" && !shed.has(key)) memo.set(key, { hash: value.hash, url: value.doc.url });
-          // Round 2 (security-architect + code-reviewer, S3): `!shed.has(key)` alone answers
+          // `!shed.has(key)` alone answers
           // "did THIS write's own shed decision drop it", not "is `hash` actually what the file
           // now holds for `key`". `confirmed` was built from `snapshot` — a read taken BEFORE
           // this flush — so between that read and this write, ANOTHER session in this same
@@ -797,9 +781,9 @@ export function openIndexSession(
         }
         pending.clear();
         confirmed.clear();
-        // PAR-802 — `snapshot` is a lazy, ONE-TIME read (`??=` above), taken to answer "does the
-        // on-disk entry already match" for THIS session's `add()` calls; it is never invalidated
-        // after a successful `flush()` writes new content. Not live today (every current caller
+        // `snapshot` is a lazy, ONE-TIME read (`??=` above), taken to answer "does the
+        // on-disk entry already match" for THIS session's `add()` calls, so it goes stale
+        // once a successful `flush()` writes new content. Not live today (every current caller
         // opens one session and flushes once, in a `finally`), but `openIndexSession` is exported
         // API: a caller that keeps calling `add()`/`remove()` on the SAME session object after a
         // successful `flush()` would otherwise consult the STALE pre-flush snapshot — e.g.
@@ -820,13 +804,13 @@ export function openIndexSession(
 }
 
 /**
- * D-34 (a) — the incremental hook a writer of ONE primary cached document calls (`get_docs`,
+ * The incremental hook a writer of ONE primary cached document calls (`get_docs`,
  * `resolvePackage`). A one-document session: read, build, write. Callers writing MANY documents
- * in a row open a session instead (R2) — `warm` and the autowarm do.
+ * in a row open a session instead — `warm` and the autowarm do.
  *
  * Never throws and never blocks the caller's own result: a document too large to index, an
  * unwritable cache, a newer schema on disk — each leaves the caller's fetch exactly as
- * successful as it was and the index exactly as usable as it was (D-13).
+ * successful as it was and the index exactly as usable as it was.
  */
 export function indexCachedDocument(
   library: string,

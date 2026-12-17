@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * PAR-837 — a manual, re-runnable sweep of the curated registry's own first candidate URL.
+ * A manual, re-runnable sweep of the curated registry's own first candidate URL.
  *
  *   npm run build && node scripts/registry-sweep.mjs
  *
@@ -39,17 +39,14 @@ const SMALL_BODY_THRESHOLD_BYTES = 5 * 1024;
  *  sweep script has no business holding an unbounded response in memory either. Generous: this
  *  only needs the byte COUNT, not the content, but a byte count still requires reading the body
  *  to completion (or its `content-length` header, when the server sends one honestly).
- *  ACTUALLY ENFORCED (security review, round 3): an earlier version of this bound called
- *  `res.arrayBuffer()` first and checked the size only AFTER the whole body was already
- *  buffered — a label, not a real bound, and the "truncated" wording was false (nothing was
- *  truncated; everything had already been read). This version streams via
- *  `res.body.getReader()` and cancels the stream the moment the running total passes this
+ *  ACTUALLY ENFORCED: calling `res.arrayBuffer()` and checking the size only AFTER the whole
+ *  body is buffered would be a label, not a real bound. Instead the body is streamed via
+ *  `res.body.getReader()` and the stream is cancelled the moment the running total passes this
  *  constant, so memory use is actually capped regardless of how large the real body is. */
 const MAX_SWEEP_BODY_BYTES = 64 * 1024 * 1024; // 64 MiB
 
-/** Per-request timeout (security review, round 3: a prior version had none, so a slow or
- *  never-terminating response could hang the whole sweep forever despite a comment claiming
- *  otherwise). 30 s is generous for a docs page over a normal connection while still bounding
+/** Per-request timeout: without one, a slow or never-terminating response could hang the
+ *  whole sweep forever. 30 s is generous for a docs page over a normal connection while still bounding
  *  the worst case to "one dead host costs 30 s", not "forever". */
 const SWEEP_TIMEOUT_MS = 30_000;
 

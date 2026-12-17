@@ -24,8 +24,8 @@ import {
 } from "./cache-meta.js";
 import { cachePermissionRepair, writeStderrWarning } from "./redact-paths.js";
 
-// D-71 (PAR-749) moved the shared validator, the collision-resistant `urlSlug`/`libDirName`
-// transforms and the meta/slug provenance check into `./cache-meta.ts` — the one module both this file
+// The shared validator, the collision-resistant `urlSlug`/`libDirName` transforms and the
+// meta/slug provenance check live in `./cache-meta.ts` — the one module both this file
 // and `cache-evict.ts` import it from, so neither has to import the other for it. Re-exported
 // here for existing callers (`toCacheMeta`, `CacheMeta`, `urlSlug` are part of this module's
 // public surface and other files/tests import them from `cache.js`).
@@ -111,23 +111,23 @@ let resolvedDefaultRoot: string | undefined;
  * rather than refused. The result pins the path spelling, not an open directory handle: later
  * cache operations still use path-based synchronous filesystem calls. Component `lstat` checks
  * reject a symlink already present in a not-yet-created tail, but a local writer can still race a
- * check against a later mkdir/open/rename. See D-95 in `docs/decisions.md`.
+ * check against a later mkdir/open/rename. See known limitation B-06.
  *
  * A symlink at the configured root *itself* remains uncanonicalised and is refused by the
- * existing exact-leaf checks. That preserves D-46/D-84's distinct policy for a cache root link.
+ * existing exact-leaf checks. That preserves the separate lstat-based policy for a cache root link.
  */
 const pinnedConfiguredRoots = new Map<string, string>();
 /** Canonical existing prefix before any not-yet-created configured-root tail. */
 const pinnedConfiguredRootBases = new Map<string, string>();
 
-/** PAR-786 — roots `writeCache` has already refused because they are a symlink or another
+/** Roots `writeCache` has already refused because they are a symlink or another
  *  non-directory, said once per distinct root per process, mirroring `cache-evict.ts`'s
  *  `refusedRoots` for the identical reason: a warm run calling `writeCache` for twenty
  *  libraries against the same misconfigured `VIBECTX_CACHE_DIR` must print one line, not
  *  twenty identical ones. */
 const refusedWriteRoots = new Set<string>();
 
-/** PAR-805 — cache ROOTS `ensureCacheRoot` has already warned about because they pre-existed
+/** Cache ROOTS `ensureCacheRoot` has already warned about because they pre-existed
  *  with a mode looser than `0700`, said once per distinct root per process. A `Set`, not a
  *  single boolean, for the same reason `refusedWriteRoots` above is one rather than a flag: it
  *  is realistically always exactly one root per process, so a boolean would behave identically
@@ -136,12 +136,10 @@ const refusedWriteRoots = new Set<string>();
  *  roots a single process happens to ever see. */
 const warnedLooseRoots = new Set<string>();
 
-/** PAR-859 — `dir` values `ensureCacheRoot` has already refused because a symlink sits at
+/** `dir` values `ensureCacheRoot` has already refused because a symlink sits at
  *  exactly that leaf, said once per distinct `dir` per process. Deliberately a THIRD, separate
- *  set rather than reuse of either existing one — but not, corrected here (code-reviewer, Phase
- *  1b review round), for the reason an earlier version of this comment gave. That version claimed
- *  reuse "could suppress one caller's warning behind an unrelated caller's dedup entry... through
- *  a different `warn` callback" — but `refusedEnsureRootDirs` ITSELF has exactly that property: it
+ *  set rather than reuse of either existing one — but not to keep different callers' warnings
+ *  apart: `refusedEnsureRootDirs` ITSELF can suppress one caller's warning behind another's: it
  *  is keyed on `dir` alone, so the FIRST store to hit a symlinked root suppresses this warning for
  *  every OTHER store that later calls `ensureCacheRoot` on the SAME `dir` with a DIFFERENT `warn`.
  *  That cross-caller behaviour is real, and is the deliberate, accepted trade-off this set makes —
@@ -151,10 +149,10 @@ const warnedLooseRoots = new Set<string>();
  *  if an earlier `search` call already consumed the one warning for a symlinked root this process
  *  will ever print, a LATER `resolve_library` call against the same root degrades to a generic
  *  "could not be written" rather than naming the symlink — accepted here as it is everywhere else
- *  this file dedupes by root alone, not fixed by this item.
+ *  this file dedupes by root alone.
  *  The REAL reason these three sets stay separate: they track three DIFFERENT FACTS about the
  *  SAME `dir` — `refusedWriteRoots` is "not a real directory at all" (`writeCache`'s own, broader,
- *  earlier PAR-786 check, which also catches a plain file, not only a symlink); `warnedLooseRoots`
+ *  earlier check, which also catches a plain file, not only a symlink); `warnedLooseRoots`
  *  is "a real directory, but its permission is looser than 0700"; `refusedEnsureRootDirs` is "a
  *  symlink sits here". Merging any two would let one FACT's dedup entry silently suppress a
  *  DIFFERENT fact's warning for the identical path — e.g. a root already marked in
@@ -185,7 +183,7 @@ const configured = (value: string | undefined): string | undefined =>
  * The resulting path and its existing canonical prefix are memoised before cache creation.
  * Missing tail components are checked individually before directory creation. These are
  * path-based checks, not descriptor-relative operations, so a concurrent local writer can still
- * race a check; see `symlinkInPinnedCachePath` and D-95 in `docs/decisions.md`.
+ * race a check; see `symlinkInPinnedCachePath` and known limitation B-06.
  * B-04/B-25 retained decision: migration and followed-page cleanup keep their narrower
  * local-process check-then-act windows; this pin does not claim descriptor-relative writes.
  */
@@ -194,7 +192,7 @@ function pinConfiguredCacheRoot(configuredRoot: string): string {
   const known = pinnedConfiguredRoots.get(absolute);
   if (known !== undefined) return known;
 
-  // D-46: a link *at* the cache-root leaf is not an accepted configured-root indirection. Leave
+  // A link *at* the cache-root leaf is not an accepted configured-root indirection. Leave
   // its exact path intact so the pre-existing lstat-based root refusal sees and rejects it.
   if (isSymlinkAt(absolute)) {
     pinnedConfiguredRoots.set(absolute, absolute);
@@ -226,8 +224,8 @@ function pinConfiguredCacheRoot(configuredRoot: string): string {
   }
 }
 
-/** Gate decision (Tom, PAR-805/PAR-859, 2026-09-18, recorded as an amendment to D-84 in
- *  docs/decisions.md): true only when the cache root about to be resolved is the DEFAULT one
+/** Gate decision (decided by Tom, 2026-09-18): true only when the cache root about to be
+ *  resolved is the DEFAULT one
  *  (`~/.vibectx`, with `defaultCacheRoot`'s own rebrand-migration rules) — reached only when
  *  the current env override is unset. Mirrors `configured()`'s own emptiness rule EXACTLY (a
  *  non-`undefined`, non-empty-string value counts as configured) rather than restating it, so
@@ -240,14 +238,13 @@ function usingDefaultCacheRoot(): boolean {
   return configured(process.env.VIBECTX_CACHE_DIR) === undefined;
 }
 
-/** A real directory this tool would be willing to treat as a cache (D-46: lstat, not stat).
+/** A real directory this tool would be willing to treat as a cache (lstat, not stat).
  *
- *  PAR-786 (findings F-2a/F-2b) — exported: this was
- *  `dropFollowedPageCache`'s own guard alone until this item, which reuses it for `readCache`
- *  and `writeCache` (below) so a symlinked root or library directory reads/writes exactly as a
- *  missing one does, the same D-46 rule `cache-evict.ts`'s `rootIsSweepable` already applies to
- *  eviction. Also exported for reuse by `activity-log.ts` (a later item, PAR-805, which already
- *  imports `cacheRoot` from this same file — no circular-import risk). */
+ *  Shared by `dropFollowedPageCache`, `readCache` and `writeCache` (below) so a symlinked root
+ *  or library directory reads/writes exactly as a missing one does, the same lstat rule
+ *  `cache-evict.ts`'s `rootIsSweepable` applies to eviction. Also exported for reuse by
+ *  `activity-log.ts` (which already imports `cacheRoot` from this same file — no
+ *  circular-import risk). */
 export function isRealDirectory(path: string): boolean {
   try {
     return lstatSync(path).isDirectory();
@@ -256,14 +253,14 @@ export function isRealDirectory(path: string): boolean {
   }
 }
 
-/** PAR-786 write-side guard: does something already sit at `path` that is NOT a real directory?
+/** Write-side guard: does something already sit at `path` that is NOT a real directory?
  *  `false` both when `path` does not exist at all (nothing to refuse — the caller creates a
  *  fresh, real chain exactly as it always has) and when it IS already a real directory (the
  *  ordinary, overwhelmingly common case). `true` only when `lstat` finds an ENTRY there that is
  *  not a directory — a symlink, most importantly, but also, defensively, any other
  *  non-directory node. `lstat`, never `stat`: the question is what the ENTRY at this exact path
- *  is, never what it resolves to (D-46's rule, applied here to the WRITE side for the first
- *  time — see `writeCache`'s own comment for what this closes). */
+ *  is, never what it resolves to (the same lstat rule, applied here to the WRITE side — see
+ *  `writeCache`'s own comment for what this closes). */
 function existsAsNonDirectory(path: string): boolean {
   let stat;
   try {
@@ -274,9 +271,8 @@ function existsAsNonDirectory(path: string): boolean {
   return !stat.isDirectory();
 }
 
-/** PAR-786: is a symlink already planted at exactly this leaf? Checked BEFORE `mkdirSync` runs,
- *  regardless of what the link points to — MEASURED (this file's own investigation, folded into
- *  PAR-786, correcting an earlier assumption in the issue this closes): a symlink leaf pointing
+/** Is a symlink already planted at exactly this leaf? Checked BEFORE `mkdirSync` runs,
+ *  regardless of what the link points to — MEASURED: a symlink leaf pointing
  *  at an EXISTING real directory does not make `mkdirSync(dir, { recursive: true })` throw at
  *  all — Node's recursive `mkdir` sees `EEXIST` on the raw syscall, then `stat`s (follows the
  *  link) to check whether what is already there is a directory, and a real directory at the far
@@ -291,7 +287,7 @@ function existsAsNonDirectory(path: string): boolean {
  *  this function must keep throwing for. Checking the leaf's own `lstat` up front sidesteps all
  *  three shapes uniformly, with one rule: a plain file at this exact leaf is untouched by this
  *  check and still throws out of `mkdirSync` exactly as it always has; only a SYMLINK here is
- *  new to PAR-786. */
+ *  refused by it. */
 function isSymlinkAt(path: string): boolean {
   try {
     return lstatSync(path).isSymbolicLink();
@@ -339,26 +335,26 @@ export function cacheRootReadable(): boolean {
   }
 }
 
-/** PAR-1034 (final audit M-4) — the startup temp sweep, gated like every other root operation:
- *  a root that is a symlink, or whose pinned tail now passes through one (D-95), is not swept,
+/** The startup temp sweep, gated like every other root operation:
+ *  a root that is a symlink, or whose pinned tail now passes through one (B-06), is not swept,
  *  so the sweep cannot delete temp-shaped files outside the cache. */
 export function sweepCacheRootTempFiles(): void {
   if (cacheRootReadable()) sweepCacheTempFiles(cacheRoot());
 }
 
 /**
- * PAR-805/PAR-859 — the ONE place `mkdirSync` is called for anything under the cache root,
+ * The ONE place `mkdirSync` is called for anything under the cache root,
  * across all six sites that used to call it separately with no `mode` at all (five of them;
  * `activity-log.ts` was already passing `0o700` on its own): `resolved-store.ts`,
  * `search-index.ts`, `project-store.ts` (its `projects/` subdirectory), `doctor-store.ts`,
- * `activity-log.ts`, and `cache.ts`'s own `writeCache` (its per-library directory) — and (as of
- * PAR-859) the ONE place that decides whether a SYMLINKED root or subdirectory is refused at all,
+ * `activity-log.ts`, and `cache.ts`'s own `writeCache` (its per-library directory) — and also
+ * the ONE place that decides whether a SYMLINKED root or subdirectory is refused at all,
  * for every one of those same six sites.
  *
- * RETURNS `boolean` (PAR-859 — was `void` through PAR-805): `true` when `dir` now exists safely,
+ * RETURNS `boolean`: `true` when `dir` now exists safely,
  * either freshly created by this call or already a real, non-symlinked directory; `false` when
- * refused — a symlink sits at exactly this leaf BEFORE `mkdirSync` runs, or (security-architect,
- * Phase 1b review round, optional hardening) `dir` is no longer a real directory AFTER
+ * refused — a symlink sits at exactly this leaf BEFORE `mkdirSync` runs, or (optional
+ * hardening) `dir` is no longer a real directory AFTER
  * `mkdirSync` runs, a belt-and-suspenders TOCTOU recheck — in either case `mkdirSync` either was
  * never attempted or its result is not trusted, and the CALLER must not write anything under
  * `dir`. Every call site now checks this return value and bails on `false` —
@@ -367,7 +363,7 @@ export function sweepCacheRootTempFiles(): void {
  * `writeProjectRecord` calls (the root, then `projects/` — a symlink could be planted
  * specifically at the subdirectory with a perfectly real root) — EXCEPT `writeCache`'s own two
  * calls, which keep ignoring it; see the note on that below for why that is provably safe rather
- * than an oversight carried over from PAR-805.
+ * than an oversight.
  *
  * WHY A SHARED FUNCTION AT ALL: `mkdirSync` never retroactively `chmod`s a directory that
  * already exists, so whichever of these six calls happens to run FIRST in a given process
@@ -397,7 +393,7 @@ export function sweepCacheRootTempFiles(): void {
  *
  * PRE-EXISTING UNSAFE ROOT, PERMISSION HALF — an env-CONFIGURED root (`VIBECTX_CACHE_DIR` or the
  * configured `VIBECTX_CACHE_DIR`) that already exists looser than `0700` is disclosed, never
- * `chmod`'d and never refused (unchanged from D-84's original decision). Two reasons, both stated
+ * `chmod`'d and never refused (known limitation B-03). Two reasons, both stated
  * because a future reader will otherwise reasonably ask "why not just fix it": retroactively
  * tightening a directory the user (or another process) already set up could break an
  * intentionally SHARED cache — this project already treats a shared `VIBECTX_CACHE_DIR` as
@@ -407,8 +403,8 @@ export function sweepCacheRootTempFiles(): void {
  * So: disclosure without mutation, the same house style `noteStrandedLegacy` (above, in this
  * file) already uses.
  *
- * PRE-EXISTING UNSAFE ROOT, THE DEFAULT ROOT SPECIFICALLY — GATE DECISION, AMENDING D-84 (Tom,
- * 2026-09-18, PAR-805/PAR-859): the DEFAULT root (`~/.vibectx` — reached only when NEITHER env
+ * PRE-EXISTING UNSAFE ROOT, THE DEFAULT ROOT SPECIFICALLY — GATE DECISION (decided by Tom,
+ * 2026-09-18): the DEFAULT root (`~/.vibectx` — reached only when NEITHER env
  * override is set, `usingDefaultCacheRoot()` above) is auto-TIGHTENED to `0700` on the next call
  * that finds it looser, with one stderr line saying what was done — never refused, and never
  * silently, but no longer merely disclosed either. The distinction that makes this consistent
@@ -421,7 +417,7 @@ export function sweepCacheRootTempFiles(): void {
  * plausibly a root now owned by a different user than the one running this process) is warned
  * about and left exactly as it was, never thrown, so a hardening attempt can never be the reason
  * an ordinary retrieval fails; see `test/cache-permissions.test.ts`'s EPERM case. Also guarded by
- * an OWNERSHIP check (security-architect, Phase 1b review round, optional hardening) — `chmodSync`
+ * an OWNERSHIP check (optional hardening) — `chmodSync`
  * is attempted only when the `lstat`'d `stat.uid` matches this process's own (`process.getuid?.()`,
  * `undefined`/false on Windows, where this branch never fires): `chmod(2)` dereferences symlinks
  * (no portable `lchmod`), so a local attacker with write access to `dir`'s PARENT directory could
@@ -440,7 +436,7 @@ export function sweepCacheRootTempFiles(): void {
  * subdirectory this function is also called for — warning (or tightening) every subdirectory of
  * an old, already-populated cache would be pure noise repeating the same one fact endlessly.
  *
- * THE SYMLINK CHECK (PAR-859) — the FIRST thing this function does, before either permission
+ * THE SYMLINK CHECK — the FIRST thing this function does, before either permission
  * check above, mirroring `isSymlinkAt`'s own leaf-`lstat` policy (this file, already used by
  * `writeCache`'s own pre-check, below): a symlink planted at exactly `dir`, whatever it points
  * at — including an EXISTING real directory, which `mkdirSync(dir, { recursive: true })` would
@@ -454,7 +450,7 @@ export function sweepCacheRootTempFiles(): void {
  * `dir === cacheRoot()` gate, `dir` is proven non-symlink by the time either permission check
  * below runs — the earlier version of this function's own `!stat.isSymbolicLink()` guard inside
  * that block (needed when a symlinked root's mode was compared against `0700` and warned about
- * for no reason — see D-84's own corrected-finding note) is now dead code and has been removed;
+ * for no reason) is now dead code and has been removed;
  * this comment records why, rather than leaving a future reader to wonder if the removal was an
  * accident.
  *
@@ -464,11 +460,10 @@ export function sweepCacheRootTempFiles(): void {
  * `writeCache`'s own body, below, shows both pre-checks strictly before both `ensureCacheRoot`
  * calls), so by the time they run, `root`/`dir` are already proven non-symlink and this
  * function's own check simply returns `true` — redundant, but harmless. `writeCache` therefore
- * keeps ignoring both calls' return values, unchanged from before this item: a `false` there
+ * keeps ignoring both calls' return values: a `false` there
  * cannot actually happen given `writeCache`'s own pre-checks.
  *
- * NEWLINE CONVENTION — not this function's to solve centrally (code-reviewer, PAR-805 review
- * round): `warn` here is an opaque callback, and this file's own default (`toStderr`) already
+ * NEWLINE CONVENTION — not this function's to solve centrally: `warn` here is an opaque callback, and this file's own default (`toStderr`) already
  * appends exactly one trailing newline before writing, but `resolved-store.ts`, `search-index.ts`,
  * `doctor-store.ts` and `project-store.ts` each default THEIR OWN `warn` to a bare
  * `process.stderr.write(m)` with none — `ensureCacheRoot` cannot tell which convention the
@@ -480,7 +475,7 @@ export function sweepCacheRootTempFiles(): void {
  * their own newlines correctly). See any of those four call sites for the wrap itself.
  */
 export function ensureCacheRoot(dir: string, warn: (message: string) => void = toStderr, stderrIsTTY = process.stderr.isTTY === true): boolean {
-  // PAR-859 — checked first, unconditionally: see this function's own doc comment for why this
+  // Checked first, unconditionally: see this function's own doc comment for why this
   // must run before `mkdirSync` rather than be discovered by catching what it throws (it often
   // does not throw at all), and before the permission checks below (which now assume `dir` is
   // proven non-symlink by the time they run).
@@ -513,7 +508,7 @@ export function ensureCacheRoot(dir: string, warn: (message: string) => void = t
       const mode = stat.mode & 0o777;
       if (mode !== 0o700 && !warnedLooseRoots.has(dir)) {
         warnedLooseRoots.add(dir);
-        // security-architect (Phase 1b review round, optional hardening) — a real, if narrow,
+        // Optional hardening against a real, if narrow,
         // TOCTOU: `chmod(2)` dereferences symlinks (there is no portable `lchmod`), so a local
         // attacker with write access to `dir`'s PARENT directory could, between this `lstatSync`
         // and the `chmodSync` call below, swap `dir` for a symlink and turn a tightening attempt
@@ -529,7 +524,7 @@ export function ensureCacheRoot(dir: string, warn: (message: string) => void = t
         // with this whole feature already being POSIX-only (see the README's own Windows note).
         const ownedByThisProcess = stat.uid === process.getuid?.();
         if (usingDefaultCacheRoot() && ownedByThisProcess) {
-          // Gate decision, amending D-84 (Tom, PAR-805/PAR-859, 2026-09-18) — see this function's
+          // Gate decision (decided by Tom, 2026-09-18) — see this function's
           // own doc comment for why the default root is tightened rather than merely disclosed.
           try {
             chmodSync(dir, 0o700);
@@ -574,7 +569,7 @@ export function ensureCacheRoot(dir: string, warn: (message: string) => void = t
     }
   }
   mkdirSync(dir, { recursive: true, mode: 0o700 });
-  // security-architect (Phase 1b review round, optional hardening) — belt-and-suspenders against
+  // Optional hardening — belt-and-suspenders against
   // a TOCTOU between the `isSymlinkAt` check at the very top of this function and the `mkdirSync`
   // call just above (an external process replacing `dir` with a symlink in that window): the SAME
   // shape `writeCache`'s own post-`mkdirSync` recheck already has for its own two calls (see that
@@ -600,7 +595,7 @@ export function ensureCacheRoot(dir: string, warn: (message: string) => void = t
   return true;
 }
 
-/** Longest cache CONTENT file this process will read back (PAR-786, finding F-10). Mirrors
+/** Longest cache CONTENT file this process will read back. Mirrors
  *  `PRIMARY_DOC_MAX_BYTES` (`src/fetcher.ts`, 25 MiB) as a SEPARATE constant, not an import:
  *  `fetcher.ts` imports `{ readCache, writeCache, touchCache }` from THIS file, so importing the
  *  other way would be circular. `PRIMARY_DOC_MAX_BYTES` is `fetchUrl`'s own `maxBytes` bound —
@@ -611,21 +606,19 @@ export function ensureCacheRoot(dir: string, warn: (message: string) => void = t
  *  file, or a stale write from a build that had a different `PRIMARY_DOC_MAX_BYTES`) — see
  *  `test/cache-content-size.test.ts`'s boundary assertion that this stays `>=`
  *  `PRIMARY_DOC_MAX_BYTES`, so raising the write-side bound alone can never silently make every
- *  large document permanently uncacheable. F-10 measured a planted 31,457,287-byte `.md` file
- *  read wholesale and served in full before this existed. */
+ *  large document permanently uncacheable. Without this bound, a planted 31,457,287-byte `.md`
+ *  file was measured being read wholesale and served in full. */
 export const MAX_CACHED_CONTENT_BYTES = 25 * 1024 * 1024;
 
 /** A real, regular file (never a symlink — `lstat`, not `stat`, so the ENTRY at this exact path
  *  decides, never what it points at) no larger than `maxBytes`. Returns its contents as utf8, or
  *  `undefined` for anything else: missing, a symlink, a directory, oversized, or unreadable all
- *  read the same as "not cached" to the caller, matching the trust rule A4 already applies to
- *  `.meta.json` (`readMetaFile`, `cache-meta.ts`) and now applies to this file's other half
- *  (PAR-786, findings F-2a/F-10). The size check runs BEFORE any read — an oversized file costs
+ *  read the same as "not cached" to the caller, matching the trust rule already applied to
+ *  `.meta.json` (`readMetaFile`, `cache-meta.ts`), here applied to the content half. The size check runs BEFORE any read — an oversized file costs
  *  one `lstat`, never a descriptor read (`test/cache-content-size.test.ts` proves this by call
- *  count, not merely by return value). Exported for reuse by `activity-log.ts` (PAR-805, a later
- *  item).
+ *  count, not merely by return value). Exported for reuse by `activity-log.ts`.
  *
- *  AUDIT-20260920-01: the descriptor is pinned before any bytes are read. POSIX opens with
+ *  The descriptor is pinned before any bytes are read. POSIX opens with
  *  `O_NOFOLLOW`; every platform also compares the opened descriptor's device/inode to the first
  *  `lstat`, so Windows (where `O_NOFOLLOW` is not a reliable filesystem primitive) refuses a
  *  changed final component rather than following a replacement symlink. Reading exactly the
@@ -643,7 +636,7 @@ export function readBoundedRegularFile(path: string, maxBytes: number): string |
     // O_NOFOLLOW makes a swap to a symlink fail atomically on POSIX. Windows does not provide
     // equivalent no-follow semantics here, so the descriptor identity comparison below is the
     // conservative fallback for its reparse-point/symlink replacement race.
-    // PAR-1030 audit (F-A1030-1): O_NONBLOCK, so a FIFO swapped in after the lstat opens at once
+    // O_NONBLOCK, so a FIFO swapped in after the lstat opens at once
     // (and is then refused by the descriptor check below) instead of blocking for a writer.
     const flags = fsConstants.O_RDONLY | (fsConstants.O_NONBLOCK ?? 0) | (process.platform === "win32" ? 0 : fsConstants.O_NOFOLLOW);
     fd = openSync(path, flags);
@@ -695,7 +688,7 @@ function noteStrandedLegacy(current: string, legacy: string, warn: (message: str
 }
 
 /**
- * The default root, with the one-time rebrand migration (D-45, PAR-652).
+ * The default root, with the one-time rebrand migration.
  *
  * The rules, in the order they are checked, because each exists to prevent a specific way
  * of losing someone's cache:
@@ -705,17 +698,17 @@ function noteStrandedLegacy(current: string, legacy: string, warn: (message: str
  *      legacy cache is sitting beside it, say so once (`noteStrandedLegacy`) — the rule is
  *      unchanged, but it is no longer silent about what it left behind.
  *   2. No `~/.docs-cache-mcp` → use `~/.vibectx`. Nothing to migrate.
- *   3. `~/.docs-cache-mcp` is not a REAL DIRECTORY (D-46, PAR-652b) → rename nothing, say so
+ *   3. `~/.docs-cache-mcp` is not a REAL DIRECTORY → rename nothing, say so
  *      once, and degrade exactly as rule 4 does. `existsSync` follows symlinks, so without
  *      this check a link planted at the legacy path passed rule 2 and rule 3 renamed THE LINK
  *      — `renameSync` moves the link itself, so `~/.vibectx` became a symlink aiming wherever
  *      the link aimed, and every cached document and every eviction from then on landed in
- *      whatever directory that was. Measured by the security gate. The link is never followed
+ *      whatever directory that was. The link is never followed
  *      into a rename and never removed.
  *      RESIDUAL, stated because it is real: writes during that one run still resolve through
  *      the link. What this closes is the PERMANENT capture (`~/.vibectx` is not made a link)
  *      and deletion — both `enforceCacheSizeCap` (cache-evict.ts) and `dropFollowedPageCache`
- *      (A3, PAR-716) refuse a root that is not a real directory, so nothing is evicted or
+ *      refuse a root that is not a real directory, so nothing is evicted or
  *      dropped through it either.
  *   4. Otherwise rename `~/.docs-cache-mcp` to `~/.vibectx` — a rename, never a copy: a
  *      copy can half-succeed and leave two divergent caches, and a rename either happens
@@ -739,7 +732,7 @@ function defaultCacheRoot(warn: (message: string) => void): string {
     return current;
   }
   if (!existsSync(legacy)) return current;
-  // D-46: prove the legacy path before renaming it. lstat, not stat — the question is what
+  // Prove the legacy path before renaming it. lstat, not stat — the question is what
   // the ENTRY is, not what it points at. A throw here means it vanished between the two
   // calls, which is rule 2 arriving late: there is nothing to migrate.
   let legacyStats;
@@ -788,7 +781,7 @@ export function cacheRoot(opts: CacheRootOptions = {}): string {
   return defaultCacheRoot(warn);
 }
 
-/** PAR-861: read-only presentation probe. A missing root is creatable, not a refusal;
+/** Read-only presentation probe. A missing root is creatable, not a refusal;
  *  callers must not create or follow a suspect root merely to describe its status. */
 export function inspectCacheRoot(): { status: "ready"; path: string } | { status: "refused"; path: string; reason: "symlink" | "not-directory" | "inaccessible" } {
   const path = cacheRoot();
@@ -803,16 +796,16 @@ export function inspectCacheRoot(): { status: "ready"; path: string } | { status
   }
 }
 
-/** Round 2 (security-architect, C1) — the library directory for a ROOT the caller already
- *  has in hand, so a caller that must prove the root is real (D-46) checks and uses the SAME
+/** The library directory for a ROOT the caller already
+ *  has in hand, so a caller that must prove the root is real (lstat) checks and uses the SAME
  *  value rather than one `cacheRoot()` call proving a root a second, later call re-resolves.
  *  `cacheRoot()` is memoised (`resolvedDefaultRoot`) so the two calls agree in practice, but
  *  that agreement is an invariant of `cacheRoot()`'s implementation, not a property this
  *  function's callers should have to depend on.
  *
- *  D-71 (PAR-749): the directory name itself is `libDirName(library)` — folded AND hash-
- *  suffixed, so two library names that fold to the same characters (`foo.bar` / `foo_bar`) no
- *  longer share a directory. */
+ *  The directory name itself is `libDirName(library)` — folded AND hash-
+ *  suffixed, so two library names that fold to the same characters (`foo.bar` / `foo_bar`) do
+ *  not share a directory. */
 function libDirIn(root: string, library: string): string {
   // One directory per library; page files keyed by a slug of their URL.
   return join(root, libDirName(library));
@@ -824,19 +817,18 @@ export function readCache(
   ttlHours: number,
   opts: { memoize?: boolean } = {},
 ): CacheHit | undefined {
-  // PAR-786 (finding F-2a) — mirrors the D-46
+  // Mirrors the
   // leaf-`lstat` policy `dropFollowedPageCache` and `enforceCacheSizeCap` (`cache-evict.ts`)
   // already apply to DELETION: the ROOT, then the LIBRARY DIRECTORY, must each be proven a
   // real directory before anything below either is trusted, not just the two files at the
-  // leaf (which is all this function checked before this item — F-2a: the content file had no
-  // `lstat` guard at all). `isRealDirectory` returning `false` for a root or library directory
+  // leaf. `isRealDirectory` returning `false` for a root or library directory
   // that does not exist yet is exactly right — nothing is cached either way, so an absent
   // cache and a refused symlinked one report the identical outward "uncached" result,
   // silently, matching this function's existing philosophy (see the corruption classes below)
   // that anything this process cannot trust is reported as a miss, never a special error.
   // `root` is resolved ONCE and threaded through `libDirIn` (not `libDir`, which calls
   // `cacheRoot()` again internally) so the value proven real is provably the value used — the
-  // same discipline `dropFollowedPageCache` already follows, for the same reason (D-46's
+  // same discipline `dropFollowedPageCache` already follows, for the same reason (see its
   // comment there).
   const root = cacheRoot();
   if (!isRealDirectory(root)) return undefined;
@@ -846,35 +838,34 @@ export function readCache(
   const contentPath = join(dir, `${slug}.md`);
   const metaPath = join(dir, `${slug}.meta.json`);
   const meta = readMetaFile(metaPath);
-  // A4 supersedes N-6: a bad `fetchedAt` used to read as stale-but-served (ageMs went NaN,
-  // and `!(NaN < x)` is true). It now drops the whole meta, so the entry reads as uncached —
-  // Gate 3's rule for all four corruption classes, not just this one field.
+  // A bad `fetchedAt` drops the whole meta rather than reading as stale-but-served (ageMs
+  // would go NaN, and `!(NaN < x)` is true), so the entry reads as uncached — the same rule
+  // as all four corruption classes, not just this one field.
   if (!meta) return undefined;
-  // D-71 (PAR-749, Root 1) — the read-side verification `readCache` never did: a folded slug
-  // is a lookup key, not proof of identity, and before this a collision (or a foreign file
-  // planted under a name-shaped slug) served ONE document's content under ANOTHER's name,
-  // silently, with a meta that passed every A4 check. `urlSlug` is now collision-RESISTANT
-  // (D-71 — see its own comment for what that does and doesn't guarantee), which already makes
+  // Read-side identity verification: a folded slug
+  // is a lookup key, not proof of identity, and without this a collision (or a foreign file
+  // planted under a name-shaped slug) would serve ONE document's content under ANOTHER's name,
+  // silently, with a meta that passed every validation check. `urlSlug` is collision-RESISTANT
+  // (see its own comment for what that does and doesn't guarantee), which already makes
   // an accidental fold collision astronomically unlikely; THIS check is what actually makes
   // serving the wrong document impossible regardless: a meta whose own identity does not match
   // the URL actually requested is not this entry, whatever its file name says.
-  // PAR-806 (Phase 4) — `metaMatchesUrl` (`cache-meta.ts`), not a direct `meta.url !== url`
+  // `metaMatchesUrl` (`cache-meta.ts`), not a direct `meta.url !== url`
   // comparison: `meta.url` is now the REDACTED display form, so comparing it against the raw
   // requested `url` directly would treat every query-string-bearing entry as a permanent
   // mismatch. `metaMatchesUrl` restores full fidelity via `meta.urlHash` (see its own comment).
   if (!metaMatchesUrl(meta, url)) return undefined;
-  // PAR-787 — the library-NAME dimension's own second, independent check, mirroring the URL
+  // The library-NAME dimension's own second, independent check, mirroring the URL
   // dimension's `metaMatchesUrl` exactly (see that function's and `CacheMeta.library`'s own
   // comments): a `.meta.json` whose recorded library does not match the library this call was
   // actually made for is not this entry, whatever directory it was found in.
   if (!metaMatchesLibrary(meta, library)) return undefined;
-  // PAR-786 (F-2a, F-10) — the same bounded, symlink-refusing read `.meta.json` already gets
-  // via `readMetaFile` (`cache-meta.ts`), now applied to the content half: `readBoundedRegularFile`
-  // refuses a symlink (a secret file swapped in for this entry's `.md` — Attack 1 in the
-  // finding), a dangling link, a directory, or anything over `MAX_CACHED_CONTENT_BYTES` — the
-  // read-side ceiling `.meta.json` has always had but the content file never did (F-10: a
-  // planted 31 MB `.md` was returned in full, 58 ms, before this). Same trust boundary as the
-  // meta half, same rule (security-architect, A4 round 1, F1): an unreadable, oversized or
+  // The same bounded, symlink-refusing read `.meta.json` already gets
+  // via `readMetaFile` (`cache-meta.ts`), applied to the content half: `readBoundedRegularFile`
+  // refuses a symlink (a secret file swapped in for this entry's `.md`), a dangling link, a
+  // directory, or anything over `MAX_CACHED_CONTENT_BYTES` — the same read-side ceiling
+  // `.meta.json` has (without it, a planted 31 MB `.md` was measured being returned in full).
+  // Same trust boundary as the meta half, same rule: an unreadable, oversized or
   // untrustworthy content file reads as uncached, not a throw — `configuredEntriesNeedingWarm`'s
   // pre-scan (autowarm.ts) calls this function directly, with no
   // try/catch of their own to fall back on.
@@ -911,31 +902,30 @@ export function readCache(
 /** Refresh a cache entry's TTL clock without rewriting content — used after a
  *  304 Not Modified revalidation confirms the upstream is unchanged.
  *
- *  Round-trips through `toCacheMeta` (N4, code-reviewer): the rewritten file carries only
+ *  Round-trips through `toCacheMeta`: the rewritten file carries only
  *  the validated, reconstructed fields, so a valid-but-over-length or valid-but-wrong-shape
  *  `etag` that somehow reached disk is silently dropped here rather than merely ignored for
  *  one read. Benign — the field is a revalidation hint, not identity — and consistent with
  *  every write in this file already going through a validator before it lands. */
 /** Returns the `fetchedAt` it wrote, or `undefined` on any of the best-effort no-op paths
- *  (A17/PAR-726: callers that need to report exactly when a revalidated document was fetched
+ *  (callers that need to report exactly when a revalidated document was fetched
  *  read it from here rather than calling `new Date()` a second time, which could disagree
  *  with what actually landed on disk by the width of that second call).
  *
- *  `finalUrl` (PAR-776, D-74): a 304 revalidation still follows redirects to reach the server
+ *  `finalUrl`: a 304 revalidation still follows redirects to reach the server
  *  that answered it, and that final URL can change between fetches even though the CONTENT
  *  (per the etag) has not — a site's redirect target moving is not a content change. Passing
  *  the newly observed value here keeps a long-lived, repeatedly-revalidated entry's `finalUrl`
  *  from going stale itself. `undefined` (the caller observed no redirect, or has nothing new
  *  to report) leaves whatever was already persisted untouched rather than erasing it.
  *
- *  PAR-786 (security-architect review round) — this is a THIRD read/write path through the same
+ *  This is a THIRD read/write path through the same
  *  `.meta.json`, reachable on every 304 revalidation (`fetcher.ts`'s `getLibraryDoc`/
- *  `fetchLinkedPage`), and it was the one this item's first pass missed: `readMetaFile` already
- *  made the meta FILE itself symlink-safe (its own `lstat`, `cache-meta.ts`), but nothing here
- *  checked the ROOT or the LIBRARY DIRECTORY above it — `existsSync(metaPath)` follows a symlink
- *  through every path component, so a symlinked root or library directory let this function
- *  read AND rewrite a `.meta.json` on the far side of the link. Brought under the identical
- *  policy `readCache` uses, for the identical reason (D-46/D-83): a symlinked root or library
+ *  `fetchLinkedPage`). `readMetaFile` makes the meta FILE itself symlink-safe (its own `lstat`,
+ *  `cache-meta.ts`), but that does not cover the ROOT or the LIBRARY DIRECTORY above it — path
+ *  resolution follows a symlink through every path component, so a symlinked root or library
+ *  directory would let this function read AND rewrite a `.meta.json` on the far side of the
+ *  link. Hence the identical policy `readCache` uses, for the identical reason: a symlinked root or library
  *  directory reports the same outward "nothing to touch" result a missing one does, silently. */
 export function touchCache(library: string, url: string, finalUrl?: string): string | undefined {
   const root = cacheRoot();
@@ -944,26 +934,26 @@ export function touchCache(library: string, url: string, finalUrl?: string): str
   if (!isRealDirectory(dir)) return undefined;
   const metaPath = join(dir, `${urlSlug(url)}.meta.json`);
   const meta = readMetaFile(metaPath);
-  // Best effort (D-13): a meta this process cannot trust has nothing to refresh. The next
+  // Best effort: a meta this process cannot trust has nothing to refresh. The next
   // `readCache` reports the entry uncached and the next fetch writes a fresh, valid meta.
   if (!meta) return undefined;
-  // D-71 (PAR-749, Root 1) — same verification as `readCache`: a meta whose own identity does
+  // Same verification as `readCache`: a meta whose own identity does
   // not match the URL this call was asked to refresh is not this entry, whatever the file
   // name says. Refreshing it anyway would extend the TTL of a mismatched record.
-  // PAR-806 (Phase 4): `metaMatchesUrl`, not a direct `meta.url !== url` comparison — see
+  // `metaMatchesUrl`, not a direct `meta.url !== url` comparison — see
   // `readCache`'s identical comment above for why.
   if (!metaMatchesUrl(meta, url)) return undefined;
-  // PAR-787 — same library-dimension check `readCache` applies; see its identical comment above.
+  // Same library-dimension check `readCache` applies; see its identical comment above.
   if (!metaMatchesLibrary(meta, library)) return undefined;
   meta.fetchedAt = new Date().toISOString();
   // Stored only when it actually differs from `url` (matching `writeCache`'s own rule below) —
   // an entry that has never redirected stays byte-for-byte the same file shape it always was,
   // and a redirect that stops happening on this revalidation correctly clears the old value
   // rather than leaving a now-false "redirected from" fact behind. `sanitizeRemoteUrl`-validated
-  // for the same reason `writeCache` validates it (security-architect, PAR-776 round 1, B-1) —
+  // for the same reason `writeCache` validates it —
   // an oversized or malformed value is dropped, not written, rather than risking this entry's
   // `.meta.json` growing past `MAX_META_FILE_BYTES` on a revalidation.
-  // code-reviewer B1 / security-architect S2 (Phase 4 round 2) — redacted, exactly like
+  // Redacted, exactly like
   // `writeCache`'s identical block, and for the identical reason: `.meta.json` must not carry a
   // plaintext secret in `finalUrl` any more than it does in `url`. The "differs" comparison is
   // REDACTED-to-REDACTED, not raw-to-raw, so a raw finalUrl differing from the candidate only by
@@ -975,15 +965,15 @@ export function touchCache(library: string, url: string, finalUrl?: string): str
     if (redactedFinal !== undefined && redactedFinal !== redactUrlForDisplay(url)) meta.finalUrl = redactedFinal;
     else delete meta.finalUrl;
   }
-  // PAR-805 (F-7 file-mode half): owner-only, self-healing across every write (writeAtomic's
-  // own comment) — this call had no `mode` at all before, unlike `writeCache`'s own writes below.
+  // Owner-only, self-healing across every write (writeAtomic's
+  // own comment), matching `writeCache`'s own writes below.
   writeAtomic(metaPath, JSON.stringify(meta, null, 2), { mode: 0o600 });
   return meta.fetchedAt;
 }
 
 /**
- * Both files are staged as temp files first, then renamed back to back — content, then meta
- * (N-5, PAR-656). Renaming is the only work between the two, so the window in which a
+ * Both files are staged as temp files first, then renamed back to back — content, then meta.
+ * Renaming is the only work between the two, so the window in which a
  * concurrent reader sees NEW content beside OLD meta (an etag that no longer describes the
  * document, an under-stated age) is two syscalls wide instead of a whole file write. It is
  * not zero: POSIX has no two-file atomic rename, and closing it entirely would need a single
@@ -994,10 +984,10 @@ export function touchCache(library: string, url: string, finalUrl?: string): str
  * with no meta at all, which readCache reports as a miss — both files are required), so no
  * reader ever observes a partially written file.
  */
-/** Returns the `fetchedAt` it wrote (A17/PAR-726 — see `touchCache`'s doc comment; the same
+/** Returns the `fetchedAt` it wrote (see `touchCache`'s doc comment; the same
  *  reasoning applies here: report the timestamp actually persisted, not a freshly-taken one).
  *
- *  `finalUrl` (PAR-776, D-74): the URL the content was ACTUALLY fetched from, when `fetchUrl`
+ *  `finalUrl`: the URL the content was ACTUALLY fetched from, when `fetchUrl`
  *  followed a redirect away from `url` (the candidate this write is keyed by). Persisted only
  *  when it differs from `url` — the common, non-redirected case writes exactly the same file
  *  shape it always did — so a later CACHE HIT (no network call at all) can still tell `readCache`
@@ -1005,8 +995,8 @@ export function touchCache(library: string, url: string, finalUrl?: string): str
  *  the live fetch that first observed the redirect. Validated with `sanitizeRemoteUrl` even
  *  though it comes from `fetchUrl`'s own internal redirect-following (already held to the same
  *  https/non-forbidden-host bound `hopAllowed` enforces on every hop) — not to re-decide the
- *  host, but to bound its LENGTH the way `validEtag` already bounds `etag`'s (security-architect,
- *  PAR-776 round 1, B-1: an unbounded `Location` header written here can push a single entry's
+ *  host, but to bound its LENGTH the way `validEtag` already bounds `etag`'s (an unbounded
+ *  `Location` header written here can push a single entry's
  *  `.meta.json` past `MAX_META_FILE_BYTES`, making the WHOLE entry — not just its redirect
  *  awareness — permanently unreadable, defeating offline fallback for it). Dropped alone on
  *  rejection, exactly like an invalid `etag`: the entry still writes, just without the
@@ -1029,8 +1019,8 @@ export function touchCache(library: string, url: string, finalUrl?: string): str
  *  `new Date().toISOString()` computed once up front — safe because no caller re-reads the cache
  *  to get the content it just tried to write (`fetcher.ts`'s `getLibraryDoc`/`fetchLinkedPage`
  *  serve the in-memory fetched body they already have; `writeCache`'s return is only ever used
- *  as the `fetchedAt` shown to the caller). See D-94 (`docs/decisions.md`, PAR-786) for
- *  the MEASURED finding that motivated checking before `mkdirSync` rather than after. */
+ *  as the `fetchedAt` shown to the caller). See `isSymlinkAt` for the MEASURED `mkdirSync`
+ *  behaviour that requires checking before `mkdirSync` rather than after. */
 export function writeCache(
   library: string,
   url: string,
@@ -1045,13 +1035,13 @@ export function writeCache(
   // Deliberately ANY non-directory here, not "a symlink specifically" (`existsAsNonDirectory`,
   // not `isSymlinkAt` — contrast the LIBRARY-directory check below, which uses `isSymlinkAt` and
   // still lets a plain file at that narrower position throw, unchanged, out of `mkdirSync`).
-  // The two are allowed to differ on purpose (code-reviewer, S2, PAR-786): a wrong ROOT is a
+  // The two are allowed to differ on purpose: a wrong ROOT is a
   // whole-cache misconfiguration — nothing under `VIBECTX_CACHE_DIR` is usable regardless of
   // which library asked — so it should degrade to "nothing persists this run" for every write,
   // not crash whichever request happens to go first. A plain file colliding with one specific
   // LIBRARY's directory position is narrow enough (one library, one name) that surfacing it as
   // an exception remains the more useful signal, and is the function's pre-existing behaviour
-  // (`test/cache.test.ts`'s "library dir is a file" case) — not something this item changes.
+  // (`test/cache.test.ts`'s "library dir is a file" case).
   if (existsAsNonDirectory(root)) {
     if (!refusedWriteRoots.has(root)) {
       refusedWriteRoots.add(root);
@@ -1075,16 +1065,16 @@ export function writeCache(
     );
     return fallbackFetchedAt;
   }
-  // PAR-805: the ROOT first, THEN the library directory — two `ensureCacheRoot` calls, not one.
-  // Calling it only on `dir` (as an earlier version of this fix did) never triggers the
+  // The ROOT first, THEN the library directory — two `ensureCacheRoot` calls, not one.
+  // Calling it only on `dir` would never trigger the
   // pre-existing-loose-ROOT warning at all, because `ensureCacheRoot`'s own check is
   // `dir === cacheRoot()`, which a per-library directory can never equal — this call site would
-  // then be the one PAR-805 site that silently skips the very check the OTHER five stores all
-  // get, for a root the user may have set up before installing this fix. Calling it on `root`
+  // then be the one site that silently skips the very check the OTHER five stores all
+  // get, for a root the user may have set up with an older version. Calling it on `root`
   // first closes that gap; calling it again on `dir` still creates (or confirms) the library
   // directory at 0700 exactly as before — a newly created leaf gets the passed mode regardless
-  // of its already-existing parent's own mode (MEASURED, this file's own investigation).
-  // Unchanged from before this item: a plain file already at the LIBRARY-directory leaf still
+  // of its already-existing parent's own mode (MEASURED).
+  // A plain file already at the LIBRARY-directory leaf still
   // throws EEXIST out of the `mkdirSync` inside `ensureCacheRoot`, exactly as
   // `test/cache.test.ts`'s "library dir is a file" case has always required —
   // `ensureCacheRoot` does not catch or soften that throw.
@@ -1095,7 +1085,7 @@ export function writeCache(
   // residual `dropFollowedPageCache` documents and does not close either; cheap, since this
   // function already pays for the shape of this check elsewhere in the file.
   //
-  // DISCLOSED, NOT TESTED (R5/R9 mutation check, PAR-786): removing this check alone, with
+  // DISCLOSED, NOT TESTED (mutation check): removing this check alone, with
   // `isSymlinkAt` above left intact, makes no test in the suite fail — every reachable,
   // single-threaded test scenario that would trip this check is already caught by
   // `isSymlinkAt` first, since nothing changes `dir`'s own leaf between that check and
@@ -1114,31 +1104,30 @@ export function writeCache(
   const slug = urlSlug(url);
   const contentPath = join(dir, `${slug}.md`);
   const metaPath = join(dir, `${slug}.meta.json`);
-  // validEtag, not a bare passthrough (write-side asymmetry, security-architect A4 round 2):
+  // validEtag, not a bare passthrough (write-side asymmetry):
   // `etag` here is `res.headers.get("etag")`, already normalised by the Fetch spec so it can
   // never carry a newline — but a nonconforming server's high-byte obs-text or an oversized
   // value would otherwise land on disk unfiltered, cost space against the size cap, and be
   // silently dropped again on the very next read anyway.
-  // PAR-806 (Phase 4) — `url` is stored REDACTED (query/fragment/userinfo stripped) and
+  // `url` is stored REDACTED (query/fragment/userinfo stripped) and
   // `urlHash` carries the full-fidelity identity proof (`urlHashFor`'s FULL 64-character SHA-256
-  // digest of the RAW url — security-architect, Phase 4 round 2, B1: deliberately NOT the
+  // digest of the RAW url — deliberately NOT the
   // 12-character value `urlSlug`'s own filename suffix uses; see `urlHashFor`'s own comment for
-  // why conflating the two was a real, fixed regression) that `metaMatchesUrl`/`metaMatchesSlug`
+  // why conflating the two is unsafe) that `metaMatchesUrl`/`metaMatchesSlug`
   // (`cache-meta.ts`) use instead of a plaintext comparison — see `CacheMeta.url`'s own doc
   // comment for the full design and the backward-compatibility story for a `.meta.json` written
-  // before this item.
+  // by an older version.
   const meta: CacheMeta = { url: redactUrlForDisplay(url), urlHash: urlHashFor(url), contentHash: contentHashFor(content), contentBytes: Buffer.byteLength(content, "utf8"), sourceKind: classifySourceKind(url, content) as CacheMeta["sourceKind"], fetchedAt: fallbackFetchedAt };
-  // PAR-787 — the library-NAME dimension's own identity record, mirroring `urlHash` above:
+  // The library-NAME dimension's own identity record, mirroring `urlHash` above:
   // written on every new write, bounded (`toCacheMeta`'s own `MAX_NAME_LENGTH` check) so an
   // absurd `library` value never grows the file past `MAX_META_FILE_BYTES`; a value that fails
   // that bound is simply omitted (degrading this one entry to the old-format "nothing to check"
   // behaviour `metaMatchesLibrary` already falls back to), never a thrown error.
   if (library.length > 0 && library.length <= MAX_NAME_LENGTH) meta.library = library;
   if (validEtag(etag)) meta.etag = etag;
-  // code-reviewer B1 / security-architect S2 (Phase 4 round 2) — `finalUrl` is redacted the same
-  // way `url` is: before this fix, `.meta.json` stored the CLEANED-but-unredacted redirect
-  // target, a second plaintext-secret site right next to the one this phase's own PAR-806 item
-  // just closed for `url`. The "was there a redirect" gate now compares REDACTED-to-REDACTED
+  // `finalUrl` is redacted the same way `url` is: otherwise `.meta.json` would store the
+  // CLEANED-but-unredacted redirect target, a second plaintext-secret site right next to the
+  // redacted `url`. The "was there a redirect" gate compares REDACTED-to-REDACTED
   // (not raw-to-raw): a raw finalUrl that differs from the candidate only by query/fragment/
   // userinfo redacts to the SAME string as the candidate, and in that case nothing meaningful
   // survives redaction to report — `meta.finalUrl` is correctly left unset rather than storing a
@@ -1151,13 +1140,13 @@ export function writeCache(
   const contentTmp = tempPathFor(contentPath);
   const metaTmp = tempPathFor(metaPath);
   try {
-    // PAR-805 (F-7 file-mode half): owner-only at creation (POSIX `open()`'s mode is ignored
+    // Owner-only at creation (POSIX `open()`'s mode is ignored
     // once a path exists, but `tempPathFor` names each temp file uniquely, so these are always
     // newly created) — `renameSync` then carries that mode onto `contentPath`/`metaPath`,
     // self-healing an older, looser file on its very next write, the same mechanism
     // `writeAtomic`'s own `opts.mode` already documents.
     //
-    // PAR-860: `flag: "wx"` (`O_CREAT|O_EXCL`) on both — the default `writeFileSync` flag ("w",
+    // `flag: "wx"` (`O_CREAT|O_EXCL`) on both — the default `writeFileSync` flag ("w",
     // `O_WRONLY|O_CREAT|O_TRUNC`) FOLLOWS a symlink already sitting at the destination, and
     // `tempPathFor`'s name is predictable to within a process id and a millisecond. `wx` refuses
     // to open ANY existing entry at that exact path, symlink or not, even a dangling one — POSIX:
@@ -1180,7 +1169,7 @@ export function writeCache(
     throw e;
   }
   // Only after BOTH renames land: this document now exists and counts toward the cap, and it
-  // is protected from eviction for the rest of this run (PAR-652 item 7a). Sweeping is
+  // is protected from eviction for the rest of this run. Sweeping is
   // amortised inside noteCacheWrite, which never throws — an unsweepable cache must not fail
   // a write that already succeeded. `root`, not a second `cacheRoot()` call: the value this
   // function already proved real above.
@@ -1189,7 +1178,7 @@ export function writeCache(
 }
 
 /**
- * A3 (PAR-716) — a successful refresh of a library's primary document drops every OTHER
+ * A successful refresh of a library's primary document drops every OTHER
  * cached page for that library: the pages `get_docs` followed from the OLD primary's link
  * structure. Those pages are keyed by their own URL (`fetchLinkedPage` → `writeCache`) in the
  * same per-library directory `writeCache` uses for the primary document, so a refresh that
@@ -1199,37 +1188,33 @@ export function writeCache(
  * page fetched under the document this refresh just replaced.
  *
  * Scope: only pages, keyed by URL, other than one of `keepUrls` — the primary document just
- * written, PLUS every other candidate URL still on the entry (round 1, code-reviewer, S2):
+ * written, PLUS every other candidate URL still on the entry:
  * `entry.urls[1..n]` are `getLibraryDoc`'s own fallback chain (its "network failed everywhere"
- * loop, `fetcher.ts`), not followed pages, and deleting them turned a future primary-candidate
- * outage into a hard FAILED where the stale fallback used to serve a flagged document. Callers
+ * loop, `fetcher.ts`), not followed pages, and deleting them would turn a future primary-candidate
+ * outage into a hard FAILED where the stale fallback would otherwise serve a flagged document. Callers
  * pass the full candidate list, not just the one URL that was just fetched.
  *
  * Called only after a refetch that actually changed something (both `refresh.ts` call sites):
  * the direct-fetch path guards on `fetcher.ts`'s `isDocUnchanged(doc)`, and the
  * resolved-entry re-resolution path guards on `!out.unchanged` (`resolve.ts`'s
- * `ResolveOutcome.unchanged`, itself derived from the same two `DocResult` fields). Before
- * PAR-744 (F-7), NEITHER guard could tell a byte-identical 304 revalidation apart from a
- * genuine fresh fetch — `doc.staleNote` only ever distinguished a failed-network stale-cache
- * fallback, and the resolved-entry path had no staleness signal at all — so an unchanged
- * primary dropped its followed pages on every revalidated refresh. Fixed by adding
- * `DocResult.notModified` (`fetcher.ts`) and threading it through both call sites. ETag-only
- * (round 2, code-reviewer, S3): `fetchUrl` sends `if-none-match` and nothing else, so this only
+ * `ResolveOutcome.unchanged`, itself derived from the same two `DocResult` fields). Both
+ * guards use `DocResult.notModified` (`fetcher.ts`) to tell a byte-identical 304 revalidation
+ * apart from a genuine fresh fetch — `doc.staleNote` alone only distinguishes a failed-network
+ * stale-cache fallback — so an unchanged primary does not drop its followed pages on every
+ * revalidated refresh. ETag-only: `fetchUrl` sends `if-none-match` and nothing else, so this only
  * helps a docs site that actually serves an `etag` — a site with no validator at all still
- * drops its followed pages on every scheduled refresh, exactly as before this item.
+ * drops its followed pages on every scheduled refresh.
  *
- * THE COST WAS REAL, NOT ONLY A WASTED RE-FETCH (round 2, code-reviewer, SF-1, on the
- * now-fixed ETag-revalidation case — the earlier wording here claimed the dropped pages are
- * "simply re-fetched next time, never served wrong"; MEASURED false for the offline path and
- * corrected). A page dropped on an unchanged refresh, that used to be served flagged `STALE:`
- * during an upstream outage or under `offline`, reported "Could not fetch N index links"
- * instead — `fetchLinkedPage`'s offline/unavailable branch (its `offline && !hit` case,
- * `fetcher.ts`) had nothing to fall back to once the cached copy was gone. Never a correctness
- * bug (nothing was ever served WRONG), but a real cost against this project's offline-first
- * convention, and it landed on the common ETag-revalidated case above — which is why this was
- * worth fixing rather than merely disclosing.
+ * DROPPING ON AN UNCHANGED REFRESH HAS A REAL COST, NOT ONLY A WASTED RE-FETCH (MEASURED for
+ * the offline path): a dropped page that would otherwise be served flagged `STALE:` during an
+ * upstream outage or under `offline` reports "Could not fetch N index links" instead —
+ * `fetchLinkedPage`'s offline/unavailable branch (its `offline && !hit` case, `fetcher.ts`) has
+ * nothing to fall back to once the cached copy is gone. Never a correctness bug (nothing is
+ * served WRONG), but a real cost against this project's offline-first convention, on the
+ * common ETag-revalidated case above — which is why the unchanged-refresh guard exists rather
+ * than a disclosure alone.
  *
- * RESIDUAL, disclosed rather than fixed here (round 2, code-reviewer, S6; filed PAR-788):
+ * RESIDUAL, disclosed rather than fixed here:
  * `notModified`/`staleNote` mean "this URL's bytes are unchanged", not "the library's PRIMARY
  * document is unchanged" — `getLibraryDoc` probes `entry.urls` in order and returns the first
  * candidate that succeeds, so if candidate A (long cached, still carrying a valid etag) was
@@ -1238,14 +1223,14 @@ export function writeCache(
  * and this function is skipped — leaving B's followed pages attributed to a primary that is no
  * longer A's (or B's) current one. Narrow, and not new IN KIND: the pre-existing `staleNote`
  * fallback has the identical exposure (it also takes the first cached candidate, never
- * specifically the previously-chosen one) — this item adds a second door to the same room, not
+ * specifically the previously-chosen one) — `notModified` adds a second door to the same room, not
  * a new room. No cheap fix: `refresh.ts` does not know which URL was previously primary, and
  * followed pages are not keyed by which primary they were followed from.
  *
- * Best effort (D-13): an unreadable directory or an unremovable file costs a page that
+ * Best effort: an unreadable directory or an unremovable file costs a page that
  * outlives its purpose, never a throw — refresh's own result is not this function's to fail.
  *
- * D-46, in full (round 1, code-reviewer, B1; round 2, security-architect, C1): the ROOT is
+ * The lstat rule, in full: the ROOT is
  * proven a real directory before anything below it is touched, not just the library directory
  * — `cacheRoot()` itself does not make that guarantee (`lstat` on `<symlinked-root>/<library>`
  * answers `isDirectory() true` because it stats the target) — and the checked root is captured
@@ -1258,18 +1243,17 @@ export function writeCache(
  * ways: this function's body is entirely synchronous (no `await` inside it for such a race to
  * land in), and `rmSync` on a plain path issues `unlink(2)` on the final path component, which
  * POSIX never resolves through a symlink — so even a same-instant swap of a FILE for a symlink
- * removes the link, not whatever it points at. Round 3 (security-architect, N3): C2 below
- * widens this same window by one `readFileSync` + `JSON.parse` per candidate — the residual's
+ * removes the link, not whatever it points at. The meta validation below widens this same
+ * window by one meta-file read + `JSON.parse` per candidate — the residual's
  * KIND is unchanged (still only the non-final path components are swappable, still fully
- * synchronous), but its DURATION is longer than round 1's version.
+ * synchronous), but its DURATION is longer.
  *
  * Below the root, symlinked or non-regular entries are left alone, never followed or removed.
  * A candidate must be a REAL file whose name is one of this library's own `<slug>.md` /
- * `<slug>.meta.json` pairs, its slug not one of `keepUrls`', AND (round 2, security-architect,
- * C2) its `.meta.json` half must exist, be no larger than `MAX_META_FILE_BYTES` (R3 — the same
- * `Stats` the existence check already paid for), pass the SAME validation `readCache` requires
- * (`readMetaFile`/`toCacheMeta`, A4's four corruption classes), AND (round 4, code-reviewer,
- * SF-C — closing security-architect's N1 in full, not just its empty-slug instance) have a
+ * `<slug>.meta.json` pairs, its slug not one of `keepUrls`', AND
+ * its `.meta.json` half must exist, be no larger than `MAX_META_FILE_BYTES` (checked with the
+ * same `Stats` the existence check already paid for), pass the SAME validation `readCache` requires
+ * (`readMetaFile`/`toCacheMeta`, all four corruption classes), AND have a
  * `url` field that `urlSlug` maps back to the SAME slug the filename carries — the actual
  * proof that this is the file `writeCache` produced for that URL, not merely A file that
  * happens to sit under a name shaped like one. A lone `.md`, a lone `.meta.json`, an oversized
@@ -1278,35 +1262,33 @@ export function writeCache(
  * apply here: `TEMP_FILE_PATTERN` matches neither suffix). This bounds a `VIBECTX_CACHE_DIR`
  * aimed at a real directory this tool does not otherwise own: only files this tool itself
  * wrote — proven, not merely name-shaped — are deleted. `library` itself is also refused when
- * empty, above: `libDirName("")` is no longer able to collapse the scan to `root` (D-71 gave
- * it a non-empty hash suffix regardless of input), but the guard is kept as the documented
+ * empty, above: `libDirName("")` cannot collapse the scan to `root` (it always carries a
+ * non-empty hash suffix regardless of input), but the guard is kept as the documented
  * contract rather than an implementation accident.
  *
- * COLLISION-RESISTANT since D-71 (PAR-749) — previously the finding recorded here, now fixed
- * rather than merely disclosed: `libDirIn`'s `library → directory` mapping used to fold
+ * COLLISION-RESISTANT: a fold alone in `libDirIn`'s `library → directory` mapping would map
  * distinct valid names that differ only in a character its regex maps to `_` (e.g. an npm name
  * `foo.bar` and `foo_bar`) onto the SAME directory, EVERY time, so refreshing one could delete
- * the other's cached primary — the SF-C proof above could not catch it, because the deleted
- * pair genuinely WAS one this tool wrote, just for the other library sharing the folded name.
- * `libDirName` now appends a hash of the full library name to the fold, so two distinct names
+ * the other's cached primary — the url/slug proof above cannot catch that, because the deleted
+ * pair genuinely IS one this tool wrote, just for the other library sharing the folded name.
+ * `libDirName` therefore appends a hash of the full library name to the fold, so two distinct names
  * sharing a fold no longer collide in the ordinary case (see `shortHash`'s comment in
  * `cache-meta.ts` for the precise, non-absolute guarantee — a deliberately forced collision on
  * this dimension has no second check to fall back on, unlike the URL dimension's `meta.url`
  * comparison; see `libDirName`'s own comment) — see `test/cache.test.ts`'s "no longer collide"
- * case, which replaced the old characterization test of this same finding.
+ * case.
  */
 export function dropFollowedPageCache(
   library: string,
   keepUrls: readonly string[],
   warn: (message: string) => void = toStderr,
 ): void {
-  // Round 3 (security-architect, N1): an empty `library` collapses `libDirIn(root, "")` to
-  // `root` itself (`path.join` drops a zero-length segment) — unreachable from this item's own
-  // callers (`refresh.ts` always passes a Registry-resolved, non-empty `entry.name`), but this
-  // function is exported and guards neither end of its own contract otherwise. Refused here.
+  // An empty `library` is refused: unreachable from this function's own callers (`refresh.ts`
+  // always passes a Registry-resolved, non-empty `entry.name`), but this function is exported
+  // and keeps the documented contract rather than relying on `libDirName`'s hash suffix.
   if (library.length === 0) return;
   const root = cacheRoot();
-  if (!isRealDirectory(root)) return; // D-46 / C1: prove the ROOT — and use THIS value, not a second cacheRoot() call — before anything below can delete through it
+  if (!isRealDirectory(root)) return; // Prove the ROOT — and use THIS value, not a second cacheRoot() call — before anything below can delete through it
   const dir = libDirIn(root, library);
   if (!isRealDirectory(dir)) return; // nothing cached for this library, or not ours to touch
   const keep = new Set(keepUrls.map(urlSlug));
@@ -1323,18 +1305,18 @@ export function dropFollowedPageCache(
   }
   let dropped = 0;
   for (const slug of slugs) {
-    // Round 3 (code-reviewer, SF-A, MEASURED): `urlSlug` can never return "" for a non-empty
+    // MEASURED: `urlSlug` can never return "" for a non-empty
     // URL (its own `.replace` leaves at least one character per non-empty input), so a literal
     // `.md` / `.meta.json` pair — empty slug — cannot be a file THIS tool wrote under any URL.
     // Cheap early exit before the lstat calls below; SUPERSEDED as the security boundary by the
-    // `urlSlug(meta.url) === slug` check further down (round 4, code-reviewer, SF-C), which
+    // `metaMatchesSlug` round-trip check further down, which
     // subsumes this case along with every other malformed slug — kept only as an optimisation.
     if (slug.length === 0 || keep.has(slug)) continue;
     const contentPath = join(dir, `${slug}.md`);
     const metaPath = join(dir, `${slug}.meta.json`);
     let metaStat: Stats;
     try {
-      // C2: a candidate must be a REAL file with a META that PARSES — never a lone half of
+      // A candidate must be a REAL file with a META that PARSES — never a lone half of
       // the pair, and never one unlinked on name shape alone.
       if (!lstatSync(contentPath).isFile()) continue;
       metaStat = lstatSync(metaPath);
@@ -1342,20 +1324,19 @@ export function dropFollowedPageCache(
     } catch {
       continue; // one half vanished, or is a symlink/directory: not ours to touch here
     }
-    // Round 2 (security-architect, R3): the same `Stats` already paid for above bounds the
-    // read C2 requires — no candidate this tool itself wrote is anywhere near this size (a
+    // The same `Stats` already paid for above bounds the
+    // meta read below — no candidate this tool itself wrote is anywhere near this size (a
     // `CacheMeta` is a URL, an ISO instant and an optional etag), so a directory entry over it
     // is either not this tool's or already unparseable; skip the read+parse either way rather
     // than paying for a `JSON.parse` a directory of many planted files could otherwise force.
     if (metaStat.size > MAX_META_FILE_BYTES) continue;
     const meta = readMetaFile(metaPath);
-    if (meta === undefined) continue; // C2: unproven — leave it for eviction
-    // Round 4 (code-reviewer, SF-C; closes security-architect's N1 in full, not just the
-    // empty-slug instance): a real, parseable pair is STILL not proof this tool wrote it under
+    if (meta === undefined) continue; // unproven — leave it for eviction
+    // A real, parseable pair is STILL not proof this tool wrote it under
     // THIS name — nothing before this line checks that the meta's own `url` is the one that
     // produced `slug`. A directory entry named, say, `my-notes.md` / `my-notes.meta.json`
-    // carrying any OTHER valid `CacheMeta` passed every check above and was deleted.
-    // `metaMatchesSlug` (D-71, `./cache-meta.js`) is the same `urlSlug` round-trip `writeCache`
+    // carrying any OTHER valid `CacheMeta` passes every check above and would be deleted.
+    // `metaMatchesSlug` (`./cache-meta.js`) is the same `urlSlug` round-trip `writeCache`
     // used to NAME the file in the first place, so requiring it is not a new rule
     // — it is the one this function already claimed to enforce, actually checked. Validated
     // safe for every legitimate pair (including one whose URL is long enough to hit `urlSlug`'s
@@ -1372,7 +1353,7 @@ export function dropFollowedPageCache(
       );
     }
   }
-  // C3: the delete is otherwise silent on success — say what happened, so a mis-aimed
+  // The delete is otherwise silent on success — say what happened, so a mis-aimed
   // VIBECTX_CACHE_DIR or an unexpectedly empty offline cache has a trail to follow.
   if (dropped > 0) warn(`vibectx: refresh dropped ${dropped} stale followed-page${dropped === 1 ? "" : "s"} for "${clipText(library, MAX_CONFIG_VALUE_CHARS)}"`);
 }

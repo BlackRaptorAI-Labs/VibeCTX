@@ -4,13 +4,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 /**
- * PAR-786 (finding F-10) — the size ceiling on a cached `.md` content file must be checked
+ * The size ceiling on a cached `.md` content file must be checked
  * BEFORE any `readFileSync`, not merely reflected in the return value. A test that only asserts
  * `readCache(...)` returns `undefined` for an oversized file cannot tell "refused before
  * reading" apart from "read fully into memory, then discarded" — both produce the identical
- * `undefined`, and the acceptance criterion this item closes is specifically "without being
- * fully read into memory" (F-10: a planted 31,457,287-byte `.md` was previously read wholesale
- * and served in full, MEASURED at 58 ms).
+ * `undefined`, and the requirement is specifically "without being fully read into memory"
+ * (without the guard, a planted 31,457,287-byte `.md` was read wholesale and served in full,
+ * MEASURED at 58 ms).
  *
  * `node:fs`'s descriptor `readSync` is mocked here (recording every call, then delegating to
  * the real implementation) so the oversized-file test can assert zero content reads, not just
@@ -50,7 +50,7 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-describe("PAR-786 (F-10) — the size ceiling runs before any read, not just before serving", () => {
+describe("the size ceiling runs before any read, not just before serving", () => {
   it("an oversized .md file is never read through its descriptor at all", () => {
     writeCache("react", URL_, "# React");
     const contentPath = join(dir, libDirName("react"), `${urlSlug(URL_)}.md`);
@@ -75,8 +75,7 @@ describe("PAR-786 (F-10) — the size ceiling runs before any read, not just bef
 });
 
 /**
- * Both reviewers (code-reviewer, security-architect) independently flagged the silent-drift
- * risk between these two constants: `MAX_CACHED_CONTENT_BYTES` (`cache.ts`, this file's
+ * There is a silent-drift risk between these two constants: `MAX_CACHED_CONTENT_BYTES` (`cache.ts`, this file's
  * read-side ceiling) is a SEPARATE constant from `PRIMARY_DOC_MAX_BYTES` (`fetcher.ts`, the
  * write-side bound `fetchUrl` applies before a document ever reaches `writeCache`), kept apart
  * only to avoid a circular import (`fetcher.ts` imports `cache.ts`, not the other way). If

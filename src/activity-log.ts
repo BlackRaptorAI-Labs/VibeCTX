@@ -12,40 +12,40 @@ import { MAX_NAME_LENGTH } from "./package-names.js";
 import { writeStderrWarning } from "./redact-paths.js";
 
 /**
- * D-51 (A20, PAR-729) — VibeCTX's own activity log: `<cacheRoot>/activity.json`, newline-
+ * VibeCTX's own activity log: `<cacheRoot>/activity.json`, newline-
  * delimited `{ schemaVersion: 2, ...entry }` records. One entry per call THAT RUNS TO COMPLETION through
  * `get_docs`, `search`, `resolve_library` or `refresh` (the write hooks live in those four
  * modules, not here — this module only knows how to persist and read back an entry it is
- * handed). PAR-793: every ORDINARY outcome — matched, no-match, not-cached, unresolved, refused
+ * handed). Every ORDINARY outcome — matched, no-match, not-cached, unresolved, refused
  * — is recorded; an unexpected internal error that throws before a write hook is reached writes
  * no entry for that call. This is a record of what completed, not a guarantee that every call
  * attempted is represented — stated in README.md's own "Activity log" section too, not only here.
  *
- * WHAT IT RECORDS, AND WHAT IT NEVER DOES (the whole point of D-51): what was *consulted* —
+ * WHAT IT RECORDS, AND WHAT IT NEVER DOES (the whole point of the log): what was *consulted* —
  * the tool, the library, the topic/query, the document URL, a content HASH, freshness, and
- * the outcome. Never the document TEXT, the same boundary the search index holds (D-33): a
+ * the outcome. Never the document TEXT, the same boundary the search index holds: a
  * hash proves a document was the one served without needing to store what it said. This is
  * what makes the log usable as evidence of a specific consultation claim (the motivating
- * case: a signed Change Record attesting to file contents that were never actually read)
+ * case: a signed record attesting to file contents that were never actually read)
  * without turning the cache directory into a second copy of every document ever served.
  *
- * TRUST BOUNDARY, SAME AS EVERY OTHER STORE HERE (A4). Anything with write access to the
+ * TRUST BOUNDARY, SAME AS EVERY OTHER STORE HERE. Anything with write access to the
  * cache directory can edit this file, so every field is re-validated on read against the
  * rule it actually has (`toActivityEntry`); an unknown `tool` or `outcome` drops the row
- * (K3 — the vocabulary is closed, and future growth needs a version bump the same way
+ * (the vocabulary is closed, and future growth needs a version bump the same way
  * `WARM_STATUSES` does); a corrupt file reads as empty, never thrown.
  *
- * WRITES NEVER THROW (D-13). `recordActivity` is a void function that swallows every error
+ * WRITES NEVER THROW. `recordActivity` is a void function that swallows every error
  * from `mkdirSync` through `writeAtomic` — a full disk, a read-only `$HOME`, a newer
  * schemaVersion on disk — because a log write can never be allowed to turn a successful
  * retrieval into a failed one. This is the same shape as `indexCachedDocument`
  * (`search-index.ts`): best effort, void, silent past one warn line.
  *
- * OFF SWITCH: `VIBECTX_NO_LOG=1` (see `shouldLog`), read by the shared `envFlag` (PAR-1044 I-3),
+ * OFF SWITCH: `VIBECTX_NO_LOG=1` (see `shouldLog`), read by the shared `envFlag`,
  * like `VIBECTX_NO_AUTOWARM`: on-words or anything unrecognized turn logging off; ""/0/false/no/off
  * leave it on.
  *
- * BOUNDED (D-51): at most `ACTIVITY_LOG_MAX_ENTRIES`, oldest dropped first — the same
+ * BOUNDED: at most `ACTIVITY_LOG_MAX_ENTRIES`, oldest dropped first — the same
  * least-recently-written-wins shape `cache-evict.ts` uses for cache bytes, sized down for a
  * single small JSON file instead of a directory of documents. Every field below is itself
  * bounded (`MAX_LIBRARY_CHARS`, `MAX_LOGGED_QUERY_CHARS`, `MAX_URL_CHARS`, a fixed-width hash, a
@@ -60,7 +60,7 @@ import { writeStderrWarning } from "./redact-paths.js";
  * Reads still parse the bounded file to validate and render its recent-entry window; retention
  * is logical rather than a concurrent whole-file compaction that could discard an append.
  *
- * PAR-1039 ROTATION WITH A LINKED TRAIL (Tom, 2026-09-24; amends B-24): once the live file holds
+ * ROTATION WITH A LINKED TRAIL (Tom, 2026-09-24; amends B-24): once the live file holds
  * `ACTIVITY_LOG_ROTATE_ENTRIES` entries (or is unusable: oversized or corrupt), it is renamed —
  * never rewritten — to `activity-<seq>.json`, and the new live file's first line is a link
  * record naming that archive with its entry count, first and last timestamps, SHA-256 and byte
@@ -78,33 +78,32 @@ export const ACTIVITY_LOG_SCHEMA_VERSION = 2;
 const LEGACY_ACTIVITY_LOG_SCHEMA_VERSION = 1;
 const FILE_NAME = "activity.json";
 
-/** Off switch (D-51). Mirrors `shouldAutowarm` (`autowarm.ts`) exactly, through the shared
- *  `envFlag` (PAR-1044 I-3): an on-word (1/true/yes/on) or any unrecognized value turns logging
+/** Off switch. Mirrors `shouldAutowarm` (`autowarm.ts`) exactly, through the shared
+ *  `envFlag`: an on-word (1/true/yes/on) or any unrecognized value turns logging
  *  OFF; absent, "", 0, false, no or off leave it on — so a variable someone set to `0` to
  *  disable something is never read as enabling it, and a typo never turns logging back on. */
 export const ACTIVITY_LOG_OFF_ENV = "VIBECTX_NO_LOG";
 
 export function shouldLog(env: NodeJS.ProcessEnv = process.env): boolean {
-  return envFlag(env[ACTIVITY_LOG_OFF_ENV]) === false; // PAR-1044 (I-3): an unrecognized value keeps logging off
+  return envFlag(env[ACTIVITY_LOG_OFF_ENV]) === false; // an unrecognized value keeps logging off
 }
 
 export const ACTIVITY_TOOLS = ["get_docs", "search", "resolve_library", "refresh"] as const;
 export type ActivityTool = (typeof ACTIVITY_TOOLS)[number];
 
-/** Closed vocabulary (K3): `matched` — content was found and served; `no-match` — the
- *  library/document was consulted but the topic or query found nothing in it; `not-cached`
- *  — nothing was available to serve (no cached or fetchable document); `unresolved` — the
- *  library name itself could not be established; `refused` — the tool DECLINED TO ACT, which
- *  is a different fact from "nothing was found" or "nothing was available": originally
- *  (PAR-848, Phase 3) `get_docs` had a document to serve but `maxTokens` could not hold the
- *  mandatory source stamp (and, when one was requested, the version verdict), so the call was
- *  refused rather than rendered with either fact silently dropped; PAR-796 (Phase 8) reuses the
- *  SAME value for two `refresh` cases that fit the identical shape — a rate-limited call, and a
- *  resolved entry declined because it would have overridden a curated one — rather than adding
- *  a second value for the same underlying fact. Distinct from `no-match` (a document WAS
- *  searched, the topic just isn't in it) and from `not-cached` (no document at all); logging a
- *  refusal as either would misstate what actually happened. Each write hook's own doc comment
- *  says which of the five applies to each of its branches. */
+/** Closed vocabulary: `matched` — content was found and served; `no-match` — the
+ *  library/document was consulted but the topic or query found nothing in it; `not-cached` —
+ *  nothing was available to serve (no cached or fetchable document); `unresolved` — the library
+ *  name itself could not be established; `refused` — the tool DECLINED TO ACT, which is a
+ *  different fact from "nothing was found" or "nothing was available": `get_docs` had a document
+ *  to serve but `maxTokens` could not hold the mandatory source stamp (and, when one was
+ *  requested, the version verdict), so the call was refused rather than rendered with either fact
+ *  silently dropped; `refresh` uses the SAME value for two cases that fit the identical shape — a
+ *  rate-limited call, and a resolved entry declined because it would have overridden a curated
+ *  one — rather than adding a second value for the same underlying fact. Distinct from `no-match`
+ *  (a document WAS searched, the topic just isn't in it) and from `not-cached` (no document at
+ *  all); logging a refusal as either would misstate what actually happened. Each write hook's own
+ *  doc comment says which of the five applies to each of its branches. */
 export const ACTIVITY_OUTCOMES = ["matched", "no-match", "not-cached", "unresolved", "refused"] as const;
 export type ActivityOutcome = (typeof ACTIVITY_OUTCOMES)[number];
 
@@ -120,15 +119,15 @@ const MAX_URL_CHARS = 300;
 /** Longest `version`: reserved for a future source (see the field's own comment below);
  *  bounded now so a value from an untrusted future caller cannot inflate the file. */
 const MAX_VERSION_CHARS = 100;
-/** PAR-797 — longest `libraries` array: matches `search.ts`'s own `MAX_RENDERED_LIBRARIES`
+/** Longest `libraries` array: matches `search.ts`'s own `MAX_RENDERED_LIBRARIES`
  *  (not imported — `search.ts` already imports `recordActivity` from THIS module, so the
  *  reverse import would be a cycle; duplicated the same way `MAX_LIBRARY_CHARS`/`MAX_URL_CHARS`
  *  above already duplicate `search.ts`'s own bounds rather than import them). A hand-planted
  *  file claiming more than this is truncated, not dropped whole — the same "bound the field,
  *  not the row" rule every other array-shaped concern in this module follows. */
 const MAX_LOGGED_LIBRARIES = 8;
-/** `documentHash` (`search-index.ts`) is exactly 16 lowercase hex characters. */
-const HASH_PATTERN = /^[0-9a-f]{16}$/;
+/** HTTPS document hashes are 16 hex characters; local snapshot SHA-256 revisions are 64. */
+const HASH_PATTERN = /^(?:[0-9a-f]{16}|[0-9a-f]{64})$/;
 
 export interface ActivityEntry {
   tool: ActivityTool;
@@ -136,11 +135,11 @@ export interface ActivityEntry {
    *  `search` (no single library is "the" one consulted) and for a full (no-argument)
    *  `refresh`. */
   library?: string;
-  /** PAR-797 — the canonical names of the groups a multi-library `search` call ACTUALLY
+  /** The canonical names of the groups a multi-library `search` call ACTUALLY
    *  returned (after ranking, the `MAX_RENDERED_LIBRARIES` cap and budget selection — so this
-   *  is never longer than that cap), when there is more than one. Before this field existed, a
-   *  multi-library search's entry carried `library: undefined` and nothing else identified
-   *  which libraries it actually consulted, unlike every other tool call this log records.
+   *  is never longer than that cap), when there is more than one. Without it, a multi-library
+   *  search's entry carries `library: undefined` and nothing else identifies which libraries it
+   *  actually consulted, unlike every other tool call this log records.
    *  Absent (never `[]`) on a single-library search (`library` above already names it) and on
    *  every other tool. */
   libraries?: string[];
@@ -151,20 +150,20 @@ export interface ActivityEntry {
    *  multi-library `search` and a full `refresh`, for the same reason as `library`).
    *  Validated by SHAPE only, not the fetch-time host allow-list, and redacted (query,
    *  fragment and userinfo stripped) via the shared `redactUrlForDisplay` — see
-   *  `sanitizeLoggedUrl`'s own comment (PAR-792, consolidated into PAR-817 at Phase 4). */
+   *  `sanitizeLoggedUrl`'s own comment. */
   url?: string;
-  /** PAR-813 (Phase 4) — the URL this document was ACTUALLY served from, when a redirect moved
-   *  it away from `url` (mirrors `GetDocsOutcome.source.finalUrl` / `StampFacts.redirectedFrom`,
-   *  PAR-776/D-74). Before this field existed, that fact had no reader outside the rendered
+  /** The URL this document was ACTUALLY served from, when a redirect moved
+   *  it away from `url` (mirrors `GetDocsOutcome.source.finalUrl` / `StampFacts.redirectedFrom`).
+   *  Without this field, that fact has no reader outside the rendered
    *  stamp prose — a budget-dependent signal that degrades first under a tight `maxTokens`
    *  (`requiredHeader`'s own comment, retrieval.ts), which makes it unreliable as an AUDIT
    *  signal even though it is correct on its own terms. Redacted and bounded exactly like `url`.
    *  Absent whenever no redirect occurred, or the write hook has nothing to report. */
   finalUrl?: string;
-  /** PAR-807 (Phase 4) — true when the RAW url this entry was built from carried a query string
+  /** True when the RAW url this entry was built from carried a query string
    *  or a fragment that `redactUrlForDisplay` removed. Two documents differing only by query
    *  string (`…llms.txt?version=v2` vs `…llms.txt?version=v3`) are legitimately DIFFERENT
-   *  cached documents (D-71's own cache-key design), but once every `url` in this log is
+   *  cached documents (the cache key is the full url), but once every `url` in this log is
    *  query-stripped they render as the identical string — distinguishable only by
    *  `contentHash`, which is optional and not consistently populated by every write hook
    *  (`search.ts`'s entries carry neither `url` nor `contentHash` today). This field keeps the
@@ -173,7 +172,7 @@ export interface ActivityEntry {
    *  (never `false`) when `url` is absent, or when nothing was actually stripped. */
   urlHadQuery?: boolean;
   /** `documentHash` (`search-index.ts`) of the document's content — proves WHICH document
-   *  without storing what it said (D-33's own boundary, reused here). */
+   *  without storing what it said (the search index's own boundary, reused here). */
   contentHash?: string;
   /** Reserved: VibeCTX does not track a package's semver today — nothing upstream of this
    *  module resolves one (`ResolveOutcome`/`ResolvedMeta` carry no version field) — so this
@@ -182,7 +181,7 @@ export interface ActivityEntry {
   version?: string;
   /** Whether the consulted copy was fresh (not past its TTL), when that is known. */
   fresh?: boolean;
-  /** PAR-804 — true when this `get_docs` call genuinely matched real content (`outcome` is
+  /** True when this `get_docs` call genuinely matched real content (`outcome` is
    *  still `"matched"`) but the token budget left nothing to actually render, so `matched` alone
    *  is indistinguishable from a full answer. A new, purely-additive field rather than a new
    *  `ActivityOutcome` value — the outcome IS accurately "matched", this states an extra fact
@@ -190,12 +189,12 @@ export interface ActivityEntry {
    *  every other entry. Only `get_docs` ever sets it; `search`, `resolve_library` and `refresh`
    *  have no equivalent "matched but rendered nothing" case today. */
   thin?: boolean;
-  /** PAR-796 (review round 2, code-reviewer S4) — WHICH refusal, when `outcome` is `"refused"`
+  /** WHICH refusal, when `outcome` is `"refused"`
    *  for a `refresh` call: `"rate-limited"` (a full, no-argument refresh hit
    *  `MAX_FULL_REFRESHES_PER_HOUR`, nothing was even attempted) or `"curated"` (a resolved
    *  entry was declined because it would have overridden a curated one; a genuine document WAS
    *  fetched and ready). Reusing the single `"refused"` outcome value for both (rather than a
-   *  second `ActivityOutcome`, the same reasoning PAR-796's own decision record gives) means
+   *  second `ActivityOutcome`) means
    *  the two are otherwise indistinguishable from the log alone — this field is what tells them
    *  apart, the same purely-additive, no-schema-bump shape `thin` already established one field
    *  above. Absent for every other `refused` (`get_docs`'s budget/topic-length refusals) and
@@ -215,16 +214,16 @@ function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null && !Array.isArray(v);
 }
 
-// Entry timestamps use cache-meta.ts's shared `validIsoInstant` (L-33). Its length bound matters
+// Entry timestamps use cache-meta.ts's shared `validIsoInstant`. Its length bound matters
 // here: an unbounded planted timestamp would widen every `vibectx log` table row and be written
 // back on every later `recordActivity`, since a valid row is never dropped once accepted.
 
 /** One bounded, cleaned string field, or `undefined` when absent, invalid, or EMPTY AFTER
- *  CLEANING (PAR-794): a raw string made entirely of control/bidi characters (`stripControlBidi`
+ *  CLEANING: a raw string made entirely of control/bidi characters (`stripControlBidi`
  *  removes them all — `text.ts`) has non-zero raw length, so checking `value.length` BEFORE
- *  cleaning let such a value through to become a stored, rendered empty string instead of the
- *  field correctly reading as absent, the same way a genuinely empty input already does. The
- *  length check now runs on the CLEANED result. */
+ *  cleaning would let such a value through to become a stored, rendered empty string instead of
+ *  the field correctly reading as absent, the same way a genuinely empty input does. The
+ *  length check runs on the CLEANED result. */
 function cleanField(value: unknown, max: number): string | undefined {
   if (typeof value !== "string") return undefined;
   const clipped = clipText(value, max);
@@ -232,15 +231,14 @@ function cleanField(value: unknown, max: number): string | undefined {
 }
 
 /** Longest raw URL string this module will attempt to parse — a guard before `new URL()`
- *  runs, independent of `MAX_URL_CHARS`'s post-sanitization storage clip. PAR-809 (Phase 4):
- *  this used to be an independent, undocumented duplicate of `link-policy.ts`'s own
- *  `MAX_REMOTE_URL_LENGTH` (private there before this item) — now imported from the one place
- *  that owns the value, so the two constants cannot drift apart silently. */
+ *  runs, independent of `MAX_URL_CHARS`'s post-sanitization storage clip. Imported from
+ *  `link-policy.ts`'s `MAX_REMOTE_URL_LENGTH`, the one place that owns the value, so the two
+ *  cannot drift apart silently. */
 const MAX_RAW_URL_CHARS = MAX_REMOTE_URL_LENGTH;
 
 /**
- * D-51/PAR-792 (security-architect): the persisted `url` is only ever DISPLAYED — `vibectx
- * log` never fetches it, and `test/import-graph.test.ts`'s done-when (c) pins that
+ * The persisted `url` is only ever DISPLAYED — `vibectx
+ * log` never fetches it, and `test/import-graph.test.ts` pins that
  * `activity-log.ts` cannot even reach `fetcher.ts` transitively, so this premise cannot go
  * stale silently — so it is validated by SHAPE (https, well-formed, no userinfo), not by the
  * fetch-time host allow-list `sanitizeRemoteUrl` (`link-policy.ts`) applies. Structurally the
@@ -253,20 +251,19 @@ const MAX_RAW_URL_CHARS = MAX_REMOTE_URL_LENGTH;
  *
  * Also strips the QUERY STRING, not only the fragment `sanitizeRemoteUrl` already strips: a
  * config-authored `urls` entry carrying `?token=…`/`?api_key=…` (a realistic internal-docs
- * pattern) must not be written into a log file in plaintext — PAR-817 (Phase 4): the
- * redaction itself is now the ONE shared `redactUrlForDisplay` (`link-policy.ts`), not a
- * private copy of the same few lines this function used to carry on its own. DISCLOSED COST,
+ * pattern) must not be written into a log file in plaintext. The redaction itself is the ONE
+ * shared `redactUrlForDisplay` (`link-policy.ts`), not a private copy. DISCLOSED COST,
  * not costless: the cache key is the FULL url including its query (`urlSlug`, `cache-meta.ts`),
  * so two requests differing only in query (`?v=2` vs `?v=3`) are genuinely different documents
- * that `url` alone can no longer tell apart — PAR-807 (Phase 4) is what keeps this log honest
+ * that `url` alone can no longer tell apart — `hadQuery` is what keeps this log honest
  * about that: the returned `hadQuery` reports whether the RAW value carried a query string or
  * a fragment before redaction, so `toActivityEntry` can record it (`ActivityEntry.urlHadQuery`)
  * rather than silently rendering two distinct sources as one identical `url`. `contentHash`
  * still distinguishes them when populated.
  *
- * D-92 (PAR-808) — a future change to this function's VALIDATION rule (tightening or loosening
- * which strings it accepts) does not need an `ACTIVITY_LOG_SCHEMA_VERSION` bump on its own; see
- * that decision for why. A bump is still required if this field's TYPE or PRESENCE changes.
+ * A future change to this function's VALIDATION rule (tightening or loosening which strings it
+ * accepts) does not need an `ACTIVITY_LOG_SCHEMA_VERSION` bump on its own. A bump is still
+ * required if this field's TYPE or PRESENCE changes.
  */
 function sanitizeLoggedUrl(value: unknown): { url: string; hadQuery: boolean } | undefined {
   if (typeof value !== "string") return undefined;
@@ -285,13 +282,13 @@ function sanitizeLoggedUrl(value: unknown): { url: string; hadQuery: boolean } |
 }
 
 /**
- * Validate one persisted row (K1, mirroring `project-store.ts`'s own `toWarmRow`): `tool`
+ * Validate one persisted row (mirroring `project-store.ts`'s own `toWarmRow`): `tool`
  * and `outcome` must be in their closed vocabularies and `timestamp` a strict ISO instant —
  * any of those failing drops the ROW; `library`, `query`, `url`, `finalUrl`, `version` are
  * bounded and cleaned — failing drops only that FIELD; `contentHash` must match
- * `documentHash`'s exact shape or is dropped; `fresh`/`urlHadQuery` must be booleans or are
+ * the exact 16-hex document hash or 64-hex local revision shape or is dropped; `fresh`/`urlHadQuery` must be booleans or are
  * dropped. Every surviving string passes through `cleanText` via `clipText`, so no control,
- * bidi or zero-width character reaches a render of this file (S3).
+ * bidi or zero-width character reaches a render of this file.
  */
 export function toActivityEntry(raw: unknown): ActivityEntry | undefined {
   if (!isRecord(raw)) return undefined;
@@ -300,7 +297,7 @@ export function toActivityEntry(raw: unknown): ActivityEntry | undefined {
   if (typeof outcome !== "string" || !(ACTIVITY_OUTCOMES as readonly string[]).includes(outcome)) return undefined;
   if (!validIsoInstant(timestamp)) return undefined;
   const cleanedLibrary = cleanField(library, MAX_LIBRARY_CHARS);
-  // PAR-797 — an array of the same kind of string `library` already is: each element cleaned
+  // An array of the same kind of string `library` already is: each element cleaned
   // and clipped the same way, the whole array capped at MAX_LOGGED_LIBRARIES (truncated, not
   // dropped whole — a hand-planted file claiming more libraries than any real search could
   // ever return states a fact, just an over-long one). Non-string elements are dropped rather
@@ -314,27 +311,26 @@ export function toActivityEntry(raw: unknown): ActivityEntry | undefined {
     : undefined;
   const cleanedQuery = cleanField(query, MAX_LOGGED_QUERY_CHARS);
   const sanitizedUrl = sanitizeLoggedUrl(url);
-  // PAR-813 (Phase 4) — `finalUrl` is sanitized/redacted exactly like `url` (same function,
-  // same bound); its own `hadQuery` is not surfaced separately — `urlHadQuery` below reports
-  // for `url`, the field every existing reader already keys off, and adding a second such flag
-  // for `finalUrl` would be a second, narrower fact nothing yet consumes (PAR-807's own scope).
+  // `finalUrl` is sanitized/redacted exactly like `url` (same function, same bound); its own
+  // `hadQuery` is not surfaced separately — `urlHadQuery` below reports for `url`, the field
+  // every existing reader already keys off, and adding a second such flag for `finalUrl` would
+  // be a second, narrower fact nothing yet consumes.
   const sanitizedFinalUrl = sanitizeLoggedUrl(finalUrl);
   const cleanedVersion = cleanField(version, MAX_VERSION_CHARS);
-  // Built in this exact field order (K1, amended PAR-813/PAR-807/PAR-804/PAR-797/PAR-796 (review
-  // round 2) — new keys APPENDED, per this schema's own "new keys may be appended without a
-  // bump" rule, README): tool, library, query, url, finalUrl, urlHadQuery, contentHash, version,
-  // fresh, thin, refusedReason, libraries, outcome, timestamp. This is the ONE
-  // place an `ActivityEntry` is ever constructed — both a freshly recorded one (`recordActivity`,
-  // via this same function) and one read back off disk — so there is no second "record" shape to
-  // keep in lockstep with this one: `writeAtomic`'s write and `vibectx log --json`'s read both
-  // serialize these objects directly, and this order is what each promises to keep stable within
-  // a schemaVersion.
+  // Built in this exact field order (new keys APPENDED, per this schema's own "new keys may be
+  // appended without a bump" rule, README): tool, library, query, url, finalUrl, urlHadQuery,
+  // contentHash, version, fresh, thin, refusedReason, libraries, outcome, timestamp. This is the
+  // ONE place an `ActivityEntry` is ever constructed — both a freshly recorded one
+  // (`recordActivity`, via this same function) and one read back off disk — so there is no second
+  // "record" shape to keep in lockstep with this one: `writeAtomic`'s write and
+  // `vibectx log --json`'s read both serialize these objects directly, and this order is what
+  // each promises to keep stable within a schemaVersion.
   const entry: ActivityEntry = { tool: tool as ActivityTool } as ActivityEntry;
   if (cleanedLibrary !== undefined) entry.library = cleanedLibrary;
   if (cleanedQuery !== undefined) entry.query = cleanedQuery;
   if (sanitizedUrl !== undefined) entry.url = clipText(sanitizedUrl.url, MAX_URL_CHARS);
   if (sanitizedFinalUrl !== undefined) entry.finalUrl = clipText(sanitizedFinalUrl.url, MAX_URL_CHARS);
-  // PAR-807 — `toActivityEntry` is called BOTH on a fresh write (where `url` is still the RAW,
+  // `toActivityEntry` is called BOTH on a fresh write (where `url` is still the RAW,
   // pre-redaction candidate — `sanitizeLoggedUrl` can genuinely detect a query/fragment on it)
   // AND on a read-back of an already-persisted entry (where `url` in the parsed JSON is already
   // redacted, so re-deriving `hadQuery` from IT would always read false and silently lose the
@@ -345,18 +341,18 @@ export function toActivityEntry(raw: unknown): ActivityEntry | undefined {
   // (not even `false`) when `url` itself is absent: nothing to disclose.
   const explicitHadQuery = typeof urlHadQuery === "boolean" ? urlHadQuery : undefined;
   if (sanitizedUrl !== undefined && (explicitHadQuery ?? sanitizedUrl.hadQuery)) entry.urlHadQuery = true;
-  if (typeof contentHash === "string" && HASH_PATTERN.test(contentHash)) entry.contentHash = contentHash;
+  if (typeof contentHash === "string" && (contentHash.length === 16 || contentHash.length === 64) && HASH_PATTERN.test(contentHash)) entry.contentHash = contentHash;
   if (cleanedVersion !== undefined) entry.version = cleanedVersion;
   if (typeof fresh === "boolean") entry.fresh = fresh;
-  // PAR-804 — same "only present when true" convention as `urlHadQuery` above: a thin match is
+  // Same "only present when true" convention as `urlHadQuery` above: a thin match is
   // the exceptional case, and an old-format entry written before this field existed correctly
   // reads as "not thin" (no signal was ever recorded for it either way).
   if (thin === true) entry.thin = true;
-  // PAR-796 (review round 2) — a closed, two-value vocabulary: anything else (including a
+  // A closed, two-value vocabulary: anything else (including a
   // hand-planted or future-version string) is dropped, the same "bound the field" discipline
   // every other closed-vocabulary field in this module follows.
   if (refusedReason === "rate-limited" || refusedReason === "curated") entry.refusedReason = refusedReason;
-  // PAR-797 — appended at the end of the optional-field zone, same "new keys are APPENDED"
+  // Appended at the end of the optional-field zone, same "new keys are APPENDED"
   // convention `thin`/`urlHadQuery`/`finalUrl` already follow, not inserted next to `library`
   // where it reads most naturally — the persisted key ORDER is a promise this schema version
   // makes independently of where a field sits in the `ActivityEntry` TYPE declaration above.
@@ -370,51 +366,44 @@ export function toActivityEntry(raw: unknown): ActivityEntry | undefined {
 /** One bounded read+parse of `activity.json`, shared by `readActivityEntries` (below) and
  *  `recordActivity`'s newer-schemaVersion check.
  *
- *  PAR-795: these used to be TWO separate reads of the same file on every `recordActivity`
- *  call — `newerSchemaVersion`'s (`atomic-store.ts`) own `lstatSync` + `readFileSync` +
- *  `JSON.parse`, immediately followed by this function's own identical three calls via
- *  `readActivityEntries` — doubling the read+parse cost of the one write path this file's own
- *  top comment already calls out as paid on every ordinary retrieval, not merely a rare write.
+ *  ONE read serves both, rather than `newerSchemaVersion`'s (`atomic-store.ts`) own
+ *  `lstatSync` + `readFileSync` + `JSON.parse` followed by this function's own identical three
+ *  calls — which would double the read+parse cost of the one write path this file's own top
+ *  comment calls out as paid on every ordinary retrieval, not merely a rare write.
  *  `schemaVersionOnDisk` reports whatever value indicates the on-disk schema (the parsed
  *  `parsed.schemaVersion`, even when it is not a valid, current schema — or, for a file too
  *  large to parse at all, `probeOversizedSchemaVersion`'s bounded-prefix best-effort read; see
- *  its own comment for why that second path exists too, round-3 review) so `recordActivity` can
+ *  its own comment for why that second path exists too) so `recordActivity` can
  *  still detect and refuse a genuinely NEWER file either way; `entries` is only ever non-empty
- *  when the schema on disk exactly matches this version's own, the same rule the pre-PAR-795
- *  two-read version enforced.
+ *  when the schema on disk is one this version reads.
  *
- *  PAR-790 — this used to be the one cache-directory reader with no size bound at all: a bare
- *  `readFileSync` + `JSON.parse`, unlike `readMetaFile` (`cache-meta.ts`, `MAX_META_FILE_BYTES`),
- *  `readIndex` (`search-index.ts`, `MAX_INDEX_FILE_BYTES`) and `readConfigFile` (`config.ts`,
- *  `MAX_CONFIG_BYTES`) — a 31 MB planted `activity.json` was read and fully `JSON.parse`d before
- *  this. `lstatSync`, not `statSync`, for the same reason `readMetaFile`'s own comment gives:
- *  the question is what the directory ENTRY is (never what a symlink at that name points at) —
- *  one call now does both the PAR-805 symlink refusal and the PAR-790 size bound, mirroring
- *  `readMetaFile`'s exact shape rather than `isRegularFile` (`atomic-store.ts`) plus a second,
- *  separate size check. Folding PAR-795's single-read fix in here also means the
- *  newer-schemaVersion check is now covered by this same size bound — `newerSchemaVersion`'s own
- *  `isRegularFile` carried no size check at all, so an oversized file used to be read and fully
- *  parsed there even though `readActivityEntries` would have refused it a moment later.
+ *  Size-bounded, like every other cache-directory reader: `readMetaFile` (`cache-meta.ts`,
+ *  `MAX_META_FILE_BYTES`), `readIndex` (`search-index.ts`, `MAX_INDEX_FILE_BYTES`) and
+ *  `readConfigFile` (`config.ts`, `MAX_CONFIG_BYTES`) — so a 31 MB planted `activity.json` is
+ *  never read and fully `JSON.parse`d. `lstatSync`, not `statSync`, for the same reason
+ *  `readMetaFile`'s own comment gives: the question is what the directory ENTRY is (never what
+ *  a symlink at that name points at) — one call does both the symlink refusal and the size
+ *  bound, mirroring `readMetaFile`'s exact shape rather than `isRegularFile` (`atomic-store.ts`)
+ *  plus a second, separate size check. Because the newer-schemaVersion check shares this same
+ *  read, it is covered by the same size bound too (`newerSchemaVersion`'s own `isRegularFile`
+ *  carries no size check of its own).
  *
- *  PAR-790 (also) — `ACTIVITY_LOG_MAX_ENTRIES` used to be enforced only on WRITE
- *  (`recordActivity`, below): a hand-planted or pre-upgrade file carrying more entries than the
- *  cap allows was read back in full. Applied here too, oldest-dropped-first — the same rule
- *  `recordActivity` already applies — so this function's own OUTPUT is bounded regardless of
- *  what is actually sitting on disk.
+ *  `ACTIVITY_LOG_MAX_ENTRIES` is enforced on READ too, not only on WRITE (`recordActivity`,
+ *  below): a hand-planted or pre-upgrade file may carry more entries than the cap allows.
+ *  Applied here oldest-dropped-first — the same rule `recordActivity` applies — so this
+ *  function's own OUTPUT is bounded regardless of what is actually sitting on disk.
  *
- *  PAR-793 — `problem` states WHY the file was ignored (corrupt, oversized, wrong shape, a
+ *  `problem` states WHY the file was ignored (corrupt, oversized, wrong shape, a
  *  foreign schemaVersion, a non-regular file, or invalid entries dropped), mirroring
  *  `search-index.ts`'s own `readIndex`/`problem` field exactly: a missing file is the ordinary
  *  first-run state and stays silent (not a problem); everything else that resulted in an empty
  *  or partial read is named, not left for a reader to notice only as an unexpectedly short log.
  *
- *  Security review finding (round 3, BLOCKING): the leaf-only `lstatSync(path)` below never
- *  sees a symlinked cache ROOT — an intermediate component of `path`, not the leaf — whose
- *  target genuinely holds a real `activity.json`; ordinary path resolution follows it for
- *  traversal and the leaf check finds a real regular file at the far end. `isRealDirectory
- *  (cacheRoot())` (`cache.ts`) closes it, the same guard `resolved-store.ts`,
- *  `project-store.ts`, `doctor-store.ts` and `search-index.ts` already each carry — this
- *  module was the one store missing it. */
+ *  The leaf-only `lstatSync(path)` below never sees a symlinked cache ROOT — an intermediate
+ *  component of `path`, not the leaf — whose target genuinely holds a real `activity.json`;
+ *  ordinary path resolution follows it for traversal and the leaf check finds a real regular file
+ *  at the far end. `isRealDirectory(cacheRoot())` (`cache.ts`) closes it, the same guard
+ *  `resolved-store.ts`, `project-store.ts`, `doctor-store.ts` and `search-index.ts` each carry. */
 
 /** How much of an oversized `activity.json` `probeOversizedSchemaVersion` reads — this
  *  module's own writer (`recordActivity`, via `JSON.stringify({ schemaVersion, entries }, null,
@@ -423,21 +412,21 @@ export function toActivityEntry(raw: unknown): ActivityEntry | undefined {
  *  fixed cost regardless of how large the actual file is. */
 const SCHEMA_PROBE_PREFIX_BYTES = 512;
 
-/** Round-3 review finding (BLOCKING): a file too large to fully read (`MAX_ACTIVITY_FILE_BYTES`)
- *  used to report `schemaVersionOnDisk: undefined` unconditionally, so `recordActivity`'s
- *  newer-schemaVersion guard could never fire for it — an oversized file carrying a genuinely
- *  NEWER schemaVersion was silently overwritten instead of refused. This reads only the first
+/** A file too large to fully read (`MAX_ACTIVITY_FILE_BYTES`) still needs its schemaVersion
+ *  known: reporting `schemaVersionOnDisk: undefined` unconditionally would mean
+ *  `recordActivity`'s newer-schemaVersion guard could never fire for it, and an oversized file
+ *  carrying a genuinely NEWER schemaVersion would be silently overwritten instead of refused.
+ *  This reads only the first
  *  `SCHEMA_PROBE_PREFIX_BYTES` bytes (`openSync`/`readSync`, never the whole file — the size cap
  *  this function exists alongside must not be defeated by the very check meant to respect it)
  *  and regex-extracts a `"schemaVersion": <digits>` value from that prefix. Returns `undefined`
  *  when the prefix does not reveal one (a hand-crafted file with the key placed elsewhere, or a
- *  read failure) — that file still falls through to being treated as ignorable/overwritable,
- *  unchanged from before this fix; this only closes the specific case where the prefix DOES
- *  reveal a newer version. */
+ *  read failure) — that file still falls through to being treated as ignorable/overwritable;
+ *  this only closes the specific case where the prefix DOES reveal a newer version. */
 function probeOversizedSchemaVersion(path: string): number | undefined {
   let fd: number;
   try {
-    // PAR-1030 audit (F-A1030-1): non-blocking and no-follow, then a regular-file check on the
+    // Non-blocking and no-follow, then a regular-file check on the
     // descriptor, so a FIFO or link swapped in after the caller's lstat cannot hang or redirect it.
     fd = openSync(path, fsConstants.O_RDONLY | (fsConstants.O_NONBLOCK ?? 0) | (process.platform === "win32" ? 0 : fsConstants.O_NOFOLLOW));
   } catch {
@@ -459,7 +448,7 @@ function probeOversizedSchemaVersion(path: string): number | undefined {
   }
 }
 
-/** PAR-1039 — the first line of every file a rotation starts: which archive it replaced. */
+/** The first line of every file a rotation starts: which archive it replaced. */
 export interface ActivityRotationLink {
   /** Always `activityArchiveName(previousSeq)` — derived, never read from the file. */
   previous: string;
@@ -488,7 +477,7 @@ function archiveSeq(name: string): number | undefined {
   return n >= 1 && n <= MAX_ARCHIVE_SEQ ? n : undefined;
 }
 
-/** PAR-1039 audit (F-A1039-2): archive numbers stop far below 2^53 (at 4,000 entries per archive
+/** Archive numbers stop far below 2^53 (at 4,000 entries per archive
  *  this is beyond any real log), so the next number is always one the reader accepts; a planted
  *  name above it is not an archive at all. */
 const MAX_ARCHIVE_SEQ = 999_999_999_999;
@@ -513,14 +502,14 @@ function toRotationLink(raw: Record<string, unknown>): ActivityRotationLink | un
 interface ActivityFile {
   schemaVersionOnDisk: unknown;
   entries: ActivityEntry[];
-  /** PAR-1039 — every valid entry in the file, before the `ACTIVITY_LOG_MAX_ENTRIES` window. */
+  /** Every valid entry in the file, before the `ACTIVITY_LOG_MAX_ENTRIES` window. */
   total?: number;
-  /** PAR-1039 — the file's link record, when a rotation started it. */
+  /** The file's link record, when a rotation started it. */
   link?: ActivityRotationLink;
-  /** PAR-1039 — a regular file whose bytes are not a usable log (oversized or corrupt): the
-   *  next write rotates it to an archive instead of erasing it (F14). */
+  /** A regular file whose bytes are not a usable log (oversized or corrupt): the
+   *  next write rotates it to an archive instead of erasing it. */
   unusable?: boolean;
-  /** PAR-1039 — device and inode of the regular file this read saw. A rotation archives only
+  /** Device and inode of the regular file this read saw. A rotation archives only
    *  this file, so a process that read a file another process has since rotated appends
    *  instead of rotating the other process's new file. */
   identity?: { dev: number; ino: number };
@@ -559,13 +548,13 @@ function readActivityFile(path: string): ActivityFile {
     return { schemaVersionOnDisk: undefined, entries: [] }; // no file yet is the ordinary first-run state
   }
   if (stat.isDirectory()) {
-    // PAR-1030: a rename cannot replace a directory, so no fresh log can start; every write fails
+    // A rename cannot replace a directory, so no fresh log can start; every write fails
     // and is reported. Say so instead of promising a fresh log.
     return { schemaVersionOnDisk: undefined, entries: [], reset: true, problem: "activity log ignored: activity.json is a directory, so nothing can be logged until it is removed" };
   }
   if (!stat.isFile()) {
-    // PAR-1030 (final audit H-1): `reset` routes the next write to `writeAtomic`, whose rename
-    // replaces the link itself. Without it the write took the append branch and followed the link.
+    // `reset` routes the next write to `writeAtomic`, whose rename replaces the link itself.
+    // Without it the write would take the append branch and follow the link.
     return { schemaVersionOnDisk: undefined, entries: [], reset: true, problem: "activity log ignored: not a regular file (a symlink or other special file); a fresh log starts on the next write" };
   }
   return { ...readRegularActivityFile(path, stat), identity: { dev: stat.dev, ino: stat.ino } };
@@ -573,17 +562,17 @@ function readActivityFile(path: string): ActivityFile {
 
 function readRegularActivityFile(path: string, stat: Stats): ActivityFile {
   if (stat.size > MAX_ACTIVITY_FILE_BYTES) {
-    // Round-3 review finding (BLOCKING): returning `schemaVersionOnDisk: undefined`
-    // unconditionally here meant `recordActivity`'s newer-schemaVersion guard could never fire
-    // for an oversized file — an oversized file carrying a NEWER schemaVersion was silently
-    // overwritten with a fresh, current-version log instead of being refused and warned about,
-    // exactly the outcome the guard exists to prevent for an undersized file of the same shape.
-    // `probeOversizedSchemaVersion` is the fix: a small, BOUNDED prefix read (never the whole
-    // oversized file) that can still reveal a genuinely newer version when one is there, so the
-    // guard below has something to act on. A file whose prefix does not reveal a newer version
-    // (a hand-crafted file with the key placed elsewhere, or genuinely no version conflict)
-    // still falls through to being overwritten, unchanged from before this fix — this closes
-    // the specific "newer version silently destroyed" case, not every possible oversized file.
+    // Not `schemaVersionOnDisk: undefined` unconditionally: that would mean
+    // `recordActivity`'s newer-schemaVersion guard could never fire for an oversized file, and
+    // an oversized file carrying a NEWER schemaVersion would be silently overwritten with a
+    // fresh, current-version log instead of being refused and warned about — exactly the
+    // outcome the guard exists to prevent for an undersized file of the same shape.
+    // `probeOversizedSchemaVersion` is a small, BOUNDED prefix read (never the whole oversized
+    // file) that can still reveal a genuinely newer version when one is there, so the guard
+    // below has something to act on. A file whose prefix does not reveal a newer version (a
+    // hand-crafted file with the key placed elsewhere, or genuinely no version conflict) still
+    // falls through to being overwritten — this closes the specific "newer version silently
+    // destroyed" case, not every possible oversized file.
     return {
       schemaVersionOnDisk: probeOversizedSchemaVersion(path),
       entries: [], reset: true, unusable: true,
@@ -592,7 +581,7 @@ function readRegularActivityFile(path: string, stat: Stats): ActivityFile {
   }
   let content: string;
   try {
-    // AUDIT-20260920-01: `lstatSync` above is a useful diagnostic and pre-size check, but it
+    // `lstatSync` above is a useful diagnostic and pre-size check, but it
     // cannot itself pin a hostile final path component. Re-open through the descriptor-bound
     // helper so a swap to a symlink cannot turn this model-visible log read into a local-file
     // disclosure between the check and JSON.parse.
@@ -605,7 +594,7 @@ function readRegularActivityFile(path: string, stat: Stats): ActivityFile {
       return { schemaVersionOnDisk: undefined, entries: [], problem: "activity log ignored: file changed or is no longer a regular file; a fresh log starts on the next write" };
     }
   } catch (e) {
-    // S2 / the D-22 precedent (search-index.ts's own jsonProblem): the parser's POSITION, by
+    // Same as search-index.ts's own jsonProblem: the parser's POSITION, by
     // design, not the file's own content — V8's syntax-error message quotes bytes from the file
     // verbatim, and this note can reach a rendered response (`vibectx log`, `--json`). See
     // `jsonProblem`'s own comment for the narrow case this does not fully close.
@@ -614,7 +603,7 @@ function readRegularActivityFile(path: string, stat: Stats): ActivityFile {
   return parseActivityContent(content);
 }
 
-/** The bytes of one log file, already read, as entries (PAR-1039: shared by the live file, the
+/** The bytes of one log file, already read, as entries (shared by the live file, the
  *  archives the trail reaches, and the description a rotation writes into its link record). */
 function parseActivityContent(content: string): ActivityFile {
   // A whole-file JSON value is the legacy envelope. Newline-delimited records intentionally do
@@ -653,7 +642,7 @@ function parseActivityContent(content: string): ActivityFile {
     try {
       const parsed: unknown = JSON.parse(line);
       if (isRecord(parsed) && parsed.schemaVersion === ACTIVITY_LOG_SCHEMA_VERSION && parsed.type === "rotation") {
-        // PAR-1039: a link record, not an entry. Normally the first line; a rotation that lost a
+        // A link record, not an entry. Normally the first line; a rotation that lost a
         // creation race appends it after another process's first record instead (still read).
         const parsedLink = toRotationLink(parsed);
         if (parsedLink === undefined) dropped += 1;
@@ -702,14 +691,14 @@ function jsonProblem(e: unknown): string {
 }
 
 /** Every valid persisted entry, oldest first; `[]` when the file is missing, corrupt, of
- *  another schema, too large, OR (PAR-805) a symlink rather than the regular file
+ *  another schema, too large, OR a symlink rather than the regular file
  *  `recordActivity` writes. Drops the `problem` note `readActivityFile` may carry — use
- *  `readActivityLog` when that note matters to the caller (PAR-793). */
+ *  `readActivityLog` when that note matters to the caller. */
 export function readActivityEntries(): ActivityEntry[] {
   return readActivityFile(activityLogPath()).entries;
 }
 
-/** PAR-1039 — the user-config `logArchives` value, set once at startup by `configureActivityLog`
+/** The user-config `logArchives` value, set once at startup by `configureActivityLog`
  *  (`undefined`: not configured). Project config never reaches here (registry.ts). */
 let configuredArchives: unknown;
 /** Each bad setting is reported once per process, not on every rotation. */
@@ -754,10 +743,10 @@ const sha256Hex = (bytes: Buffer) => createHash("sha256").update(bytes).digest("
 const entryLine = (entry: ActivityEntry) => JSON.stringify({ schemaVersion: ACTIVITY_LOG_SCHEMA_VERSION, ...entry });
 
 /**
- * PAR-1039 — move the live file to the next archive and start a new live file whose first line
+ * Move the live file to the next archive and start a new live file whose first line
  * links to it, then apply retention. Concurrency (still no lock, B-24):
  * - The archive is made with `link` + `unlink`, not `rename`: `link` fails if the archive name
- *   exists, so two processes rotating at once can never overwrite an archive (F14.2).
+ *   exists, so two processes rotating at once can never overwrite an archive.
  * - The archive must be the very file this process read (`identity`, device and inode). A
  *   process that read a full file another process has since rotated, or a name swapped by
  *   anything else, gets its new name removed and appends its entry instead. This also covers
@@ -777,7 +766,7 @@ function rotateAndRecord(path: string, read: ActivityFile, entry: ActivityEntry,
   const identity = read.identity;
   const keepEntry = () => appendRegularFile(path, `${entryLine(entry)}\n`, 0o600);
   if (identity === undefined) return keepEntry();
-  // PAR-1039 audit (F-A1039-1): one rotation per file. Two processes that read the same full
+  // One rotation per file. Two processes that read the same full
   // file could otherwise both archive it, and the slower one would remove the faster one's new
   // live file (and the entry in it). The claim is named for the file's identity and created
   // exclusively; a process that does not get it appends its entry instead. Appends themselves
@@ -819,7 +808,7 @@ function takeRotationClaim(claim: string): boolean {
   return createRegularFileExclusive(claim, `${process.pid}\n`, 0o600);
 }
 
-/** Remove the marker judged stale, and only that one (audit pass 2: judging and removing are two
+/** Remove the marker judged stale, and only that one (judging and removing are two
  *  steps, so two processes could both clear a stale marker and both rotate). The marker is first
  *  renamed aside, an atomic step only one process can take for a given file, then checked: if
  *  it is the very file judged stale it is removed; if another process had already replaced it
@@ -891,7 +880,7 @@ function rotateClaimed(
   for (const other of readdirSync(root)) maxSeq = Math.max(maxSeq, archiveSeq(other) ?? 0);
   const seq = maxSeq + 1;
   if (seq > MAX_ARCHIVE_SEQ) {
-    // Audit pass 2 (F-A1039-2): no number is left that the reader accepts. Never write an
+    // No number is left that the reader accepts. Never write an
     // unreadable link: keep the entry in the live file and say so once.
     if (!reportedBadSettings.has("ceiling")) {
       reportedBadSettings.add("ceiling");
@@ -919,7 +908,7 @@ function rotateClaimed(
     }
     if (!isReadFile(current) || lstatSync(archivePath, { throwIfNoEntry: false }) !== undefined) return keepEntry();
     // Residual: rename replaces a target, so an archive another process creates under this
-    // same name between the check above and this call would be overwritten (stated in D-104).
+    // same name between the check above and this call would be overwritten (a stated residual).
     renameSync(path, archivePath);
   }
   if (linked) {
@@ -975,7 +964,7 @@ function rotateClaimed(
   warn(`vibectx: activity log rotated: ${moved} moved to ${name}${kept}${dropped.length > 0 ? `; older history removed: ${dropped.join(", ")}` : ""}`);
 }
 
-/** PAR-1039 — keep the newest `keep` archives of THIS trail: walk the link records back from
+/** Keep the newest `keep` archives of THIS trail: walk the link records back from
  *  the archive just made and remove what lies beyond the count. Only regular files this trail
  *  reaches are removed, so a planted name elsewhere (any number) can never steer a deletion. */
 function applyRetention(newest: string, keep: number): string[] {
@@ -1010,7 +999,7 @@ function applyRetention(newest: string, keep: number): string[] {
   return removed;
 }
 
-/** PAR-1039 — an archive's link record, read from a small bounded prefix of the file (no-follow
+/** An archive's link record, read from a small bounded prefix of the file (no-follow
  *  open, then the opened file's device and inode must match the `lstat`), falling back to a full
  *  bounded read only when the link is not on the first line (a rotation that lost a creation
  *  race, or the first-ever file). `unreadable` when that full read finds no usable log. */
@@ -1025,7 +1014,7 @@ function readLinkRecord(path: string): { link?: ActivityRotationLink; unreadable
   let fd: number;
   try {
     // O_NONBLOCK: a FIFO swapped in after the lstat opens at once and fails the identity check
-    // below, instead of blocking for a writer (the PAR-1030 cross-audit read-side fix).
+    // below, instead of blocking for a writer.
     fd = openSync(path, fsConstants.O_RDONLY | (fsConstants.O_NONBLOCK ?? 0) | (process.platform === "win32" ? 0 : fsConstants.O_NOFOLLOW));
   } catch {
     return { unreadable: true };
@@ -1090,13 +1079,13 @@ export type ActivityInput = Omit<ActivityEntry, "timestamp">;
 
 /**
  * Append one entry and persist it. Readers expose at most `ACTIVITY_LOG_MAX_ENTRIES` newest
- * records. NEVER THROWS (D-13): a failure anywhere — the directory cannot be created, the
+ * records. NEVER THROWS: a failure anywhere — the directory cannot be created, the
  * file cannot be read or written, a newer schemaVersion is on disk — costs one `warn` line
  * and the entry is simply not recorded; the retrieval that triggered this call already
  * succeeded or failed on its own terms before this function was ever reached, and nothing
  * here may change that.
  *
- * PAR-794 (mirrors `debug.ts`'s `debugEvent` fix, same class of bug): `warn` is itself
+ * Mirrors `debug.ts`'s `debugEvent` (same class of risk): `warn` is itself
  * caller-suppliable, and production's own default (`process.stderr.write`) throws on a
  * closed/full pipe — e.g. a piped MCP client that went away. Every call to `warn` below,
  * including the outer `catch` block's own failure-reporting call, goes through `safeWarn`,
@@ -1116,7 +1105,7 @@ export function recordActivity(
     try {
       rawWarn(message);
     } catch {
-      // Deliberately silent — see this function's own doc comment (PAR-794).
+      // Deliberately silent — see this function's own doc comment.
     }
   };
   try {
@@ -1125,24 +1114,21 @@ export function recordActivity(
     const entry = toActivityEntry({ ...input, timestamp: now().toISOString() });
     if (!entry) return; // the caller handed this module a value its own fields cannot hold
     const dir = cacheRoot();
-    // PAR-791 (security-architect) originally required 0o700 here specifically, because this
-    // file holds what the user asked about — the first thing in the cache directory that does
-    // — but noted a real limitation: `mkdirSync` never retroactively `chmod`s an existing
-    // directory, and most cache roots already existed by the time a retrieval logged its first
-    // entry, since `cache.ts`'s own read/write path almost always creates the root FIRST, with
-    // no mode. PAR-805 closes that gap at its source rather than papering over it here: EVERY
-    // site that may create the cache root now goes through the same `ensureCacheRoot`
-    // (`cache.ts`) this call now also uses, so whichever one actually runs first still produces
-    // 0o700 — see that function's own comment for the full rationale, including why a
-    // PRE-EXISTING looser root is warned about, not tightened.
-    // PAR-859: a symlinked `dir` is now refused by `ensureCacheRoot` itself (warns once, returns
+    // The cache root must be 0o700: this file holds what the user asked about. `mkdirSync`
+    // never retroactively `chmod`s an existing directory, and most cache roots already exist by
+    // the time a retrieval logs its first entry, so setting a mode here alone would not be
+    // enough. EVERY site that may create the cache root goes through the same `ensureCacheRoot`
+    // (`cache.ts`) this call uses, so whichever one actually runs first still produces 0o700 —
+    // see that function's own comment for the full rationale, including why a PRE-EXISTING
+    // looser root is warned about, not tightened.
+    // A symlinked `dir` is refused by `ensureCacheRoot` itself (warns once, returns
     // `false`) rather than written through silently — a plain `return;`, not falling through to
     // `writeAtomic`, which would otherwise throw against a directory that was never created and
     // land in this function's own outer `catch`, printing a second, redundant "activity not
     // logged" line on top of `ensureCacheRoot`'s own warning for the same refusal.
     if (!ensureCacheRoot(dir, warn)) return;
     const path = activityLogPath();
-    // PAR-795: one read, not two — see readActivityFile's own comment for what this replaced.
+    // One read, not two — see readActivityFile's own comment.
     const read = readActivityFile(path);
     const { schemaVersionOnDisk, entries, legacy, reset, total, unusable } = read;
     if (typeof schemaVersionOnDisk === "number" && schemaVersionOnDisk > ACTIVITY_LOG_SCHEMA_VERSION) {
@@ -1150,7 +1136,7 @@ export function recordActivity(
       return;
     }
     if (unusable || (total ?? 0) >= ACTIVITY_LOG_ROTATE_ENTRIES) {
-      // PAR-1039: a full live file, or a regular file that is not a usable log (F14.1), is
+      // A full live file, or a regular file that is not a usable log, is
       // archived and linked from the new file — never erased (unless the archive count is 0).
       rotateAndRecord(path, read, entry, opts.env ?? process.env, warn);
       return;
@@ -1164,8 +1150,8 @@ export function recordActivity(
     } else {
       // B-24: one complete record per append. Readers enforce the retention cap logically;
       // compaction is deliberately not a concurrent rewrite that could discard another writer.
-      // PAR-1030: `appendRegularFile` opens without following a symlink and sets PAR-791's
-      // owner-only mode on the opened descriptor, so a link swapped in after the read above
+      // `appendRegularFile` opens without following a symlink and sets the owner-only mode
+      // on the opened descriptor, so a link swapped in after the read above
       // makes this append fail (reported below) instead of writing through it.
       appendRegularFile(path, `${JSON.stringify({ schemaVersion: ACTIVITY_LOG_SCHEMA_VERSION, ...entry })}\n`, 0o600);
     }
@@ -1178,7 +1164,7 @@ export function recordActivity(
  *  `{ schemaVersion, entries }` envelope every other command
  *  emits. New keys may be appended in a later version; `schemaVersion` is bumped only when
  *  an existing key is renamed, removed or changes meaning (the same rule every other
- *  `--json` surface in this tool documents). `problem` (PAR-793, additive) states why the file
+ *  `--json` surface in this tool documents). `problem` (additive) states why the file
  *  was ignored or partially dropped, mirroring `search-index.ts`'s `readIndex`; absent when
  *  there is nothing to report, including the ordinary first-run "no file yet" state. */
 export interface ActivityLogReport {
@@ -1187,16 +1173,15 @@ export interface ActivityLogReport {
   problem?: string;
 }
 
-/** The `vibectx log` CLI body's data: every valid entry, oldest first, plus (PAR-793) a stated
+/** The `vibectx log` CLI body's data: every valid entry, oldest first, plus a stated
  *  reason when the on-disk file was ignored or partially dropped rather than a corrupt file
- *  silently reading as an empty, healthy-looking log. Never throws (D-13, the same as
- *  `readActivityEntries`, which this no longer merely wraps — both now share the one read via
- *  `readActivityFile`, PAR-795). */
+ *  silently reading as an empty, healthy-looking log. Never throws (the same as
+ *  `readActivityEntries` — both share the one read via `readActivityFile`). */
 export function readActivityLog(): ActivityLogReport {
   const live = readActivityFile(activityLogPath());
   let entries = live.entries;
   const problems = live.problem !== undefined ? [live.problem] : [];
-  // PAR-1039: follow the trail back through the archives for the newest ACTIVITY_LOG_MAX_ENTRIES.
+  // Follow the trail back through the archives for the newest ACTIVITY_LOG_MAX_ENTRIES.
   // Past that window only each archive's link record is read, so the walk still reaches the
   // trail's end (a removal is always reported) without reading every archive in full.
   walkTrail(live.link, (name, path) => {
@@ -1280,8 +1265,8 @@ export interface ActivityTrailFile {
   hash: string;
 }
 
-/** `vibectx log --trail [--json]`'s data (PAR-1039): the live file, then each archive the trail
- *  reaches, newest first, and how the trail ends. Never throws (D-13). */
+/** `vibectx log --trail [--json]`'s data: the live file, then each archive the trail
+ *  reaches, newest first, and how the trail ends. Never throws. */
 export interface ActivityTrail {
   schemaVersion: typeof ACTIVITY_TRAIL_SCHEMA_VERSION;
   files: ActivityTrailFile[];
@@ -1343,10 +1328,9 @@ export function formatActivityTrailTable(trail: ActivityTrail): string {
   return [render(header), ...rows.map(render), "", end].join("\n");
 }
 
-/** PAR-800 — the one clip every PADDED column shares. Originally added for `timestamp` alone
- *  (the one field `toActivityEntry` accepts by SHAPE rather than an explicit length bound), but
- *  this function's own doc comment claims the table "must hold for any `ActivityEntry` it is
- *  handed" — true only for `timestamp` before this. `tool`/`outcome` are closed-vocabulary
+/** The one clip every PADDED column shares — not only `timestamp` (the one field
+ *  `toActivityEntry` accepts by SHAPE rather than an explicit length bound): the table "must
+ *  hold for any `ActivityEntry` it is handed". `tool`/`outcome` are closed-vocabulary
  *  strings and `library` is bounded by `toActivityEntry`'s own `MAX_LIBRARY_CHARS` on any entry
  *  that actually came back through validation, but this function does not get to assume that:
  *  a hand-built `ActivityEntry` (a test, a future caller) could hand it anything. `detail` (the
@@ -1358,15 +1342,13 @@ const MAX_TABLE_CELL_CHARS = 40;
  *  subcommand's table takes: a header, one row per entry, a summary line. `detail` is the
  *  query when there is one, else the url, else nothing — the single most informative field
  *  this entry carries, since showing both would not fit a terminal width. Every cell passes
- *  through `cleanText` (S3): this file is a trust boundary like any other in the cache
+ *  through `cleanText`: this file is a trust boundary like any other in the cache
  *  directory, and `toActivityEntry` already cleaned each field on read, but the table is the
  *  render boundary and must hold for any `ActivityEntry` it is handed, not only one that
- *  came back through validation. (code-reviewer S7, review round 2: this comment and
- *  `MAX_TABLE_CELL_CHARS`'s own, directly above, had been swapped — reordered so each sits
- *  directly above what it describes.) */
+ *  came back through validation. */
 export function formatActivityLogTable(entries: ActivityEntry[]): string {
   const header = ["timestamp", "tool", "library", "outcome", "detail"];
-  // PAR-804 — a thin match renders as "matched (thin)" in the one place a human actually reads
+  // A thin match renders as "matched (thin)" in the one place a human actually reads
   // this log, not just as a `thin: true` sibling key a `--json` reader has to know to look for.
   const outcomeCell = (e: ActivityEntry) => (e.thin ? `${e.outcome} (thin)` : e.outcome);
   const rows = entries.map((e) =>
@@ -1374,9 +1356,9 @@ export function formatActivityLogTable(entries: ActivityEntry[]): string {
       cleanText,
     ),
   );
-  // PAR-790 — `Math.max(...rows.map(...))` throws `RangeError: Maximum call stack size
-  // exceeded` once the spread argument list is large enough (tens of thousands of rows, which
-  // `readActivityEntries` could hand this before PAR-790's own read-side entry cap existed) —
+  // `Math.max(...rows.map(...))` would throw `RangeError: Maximum call stack size
+  // exceeded` once the spread argument list is large enough (tens of thousands of rows, e.g. a
+  // hand-built entry list that never went through the read-side entry cap) —
   // V8 bounds how many arguments one call may pass, and `Math.max(...arr)` passes `arr.length`
   // of them. A loop/reduce has no such ceiling regardless of row count.
   const widths = header.map((h, i) => rows.reduce((max, r) => Math.max(max, r[i]!.length), h.length));

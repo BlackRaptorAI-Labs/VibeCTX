@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * PAR-652 item 9 — the project's status numbers, printed for a human to paste.
+ * The project's status numbers, printed for a human to paste.
  *
  *   node scripts/metrics.mjs
  *
@@ -10,12 +10,11 @@
  * It reads the repository's public, unauthenticated figures from api.github.com:
  * open issues, stars and forks.
  *
- * There is deliberately NO install count. VibeCTX is distributed as source — users clone
- * and build — and a clone is not observable from here: GitHub's traffic/clones endpoint
- * requires push access to the repository, and the npm download counts this script used to
- * print now measure an abandoned channel (the last version published to npm was 0.1.2, in
- * July 2026). Printing a stale npm number as if it were adoption would be worse than
- * printing nothing, so this script prints nothing for it and says why.
+ * There is deliberately NO install count. A source install (clone and build) is not
+ * observable from here: GitHub's traffic/clones endpoint requires push access to the
+ * repository. npm download counts are not printed either, although releases are published to
+ * npm again from 0.3.0; a partial number shown as adoption would be worse than none, so this
+ * script prints nothing for it and says why.
  *
  * HONEST DEGRADATION is the design constraint, because reachability is not a given:
  * api.github.com answers 403 through the agent sandbox's proxy while resolving normally
@@ -85,7 +84,7 @@ console.log(
   [
     `VibeCTX status — ${new Date().toISOString().slice(0, 10)}`,
     `  repository            ${REPO_SLUG}`,
-    "  distribution          source (git clone + npm run build)",
+    "  distribution          npm package (@blackraptorai/vibectx) and source (git clone + npm run build)",
     "",
     line("open issues", issues),
     line("stars", stars),

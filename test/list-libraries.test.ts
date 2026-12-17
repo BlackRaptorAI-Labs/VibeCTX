@@ -30,8 +30,8 @@ const registry: Registry = {
   ]),
 };
 
-describe("listLibrariesText (PAR-707: kind bracket)", () => {
-  it("PAR-861 red-first: refused cache root is explicit but its path is redacted for the model", () => {
+describe("listLibrariesText (kind bracket)", () => {
+  it("refused cache root is explicit but its path is redacted for the model", () => {
     const target = join(dir, "actual");
     const refused = join(dir, "refused-root");
     mkdirSync(target);
@@ -54,7 +54,7 @@ describe("listLibrariesText (PAR-707: kind bracket)", () => {
     expect(text).toMatch(/- \*\*pgvector\*\* —  \[not cached\] \[unknown\]/);
   });
 
-  it("shows aliases briefly after the name, and nothing extra for entries without them (PAR-654)", () => {
+  it("shows aliases briefly after the name, and nothing extra for entries without them", () => {
     const withAliases: Registry = {
       entries: new Map([
         ["next.js", { name: "next.js", urls: ["https://nextjs.org/llms.txt"], description: "Next.js", aliases: ["next", "nextjs"] }],
@@ -69,7 +69,7 @@ describe("listLibrariesText (PAR-707: kind bracket)", () => {
     expect(text).not.toMatch(/hono\*\* \(aka/);
   });
 
-  it("D-06: after a config claims a default alias as its name, that alias leaves the default's aka list", () => {
+  it("after a config claims a default alias as its name, that alias leaves the default's aka list", () => {
     const config = join(dir, "vibectx.config.json");
     writeFileSync(config, JSON.stringify({ libraries: [{ name: "next", urls: ["https://example.com/next.txt"] }] }), "utf8");
     const text = listLibrariesText(loadRegistry(config));
@@ -84,7 +84,7 @@ describe("listLibrariesText (PAR-707: kind bracket)", () => {
     expect(listLibrariesText(registry)).toMatch(/\*\*fastify\*\*.*\[full-text\]/);
   });
 
-  it("marks resolved entries with [resolved] after the kind bracket (PAR-655)", () => {
+  it("marks resolved entries with [resolved] after the kind bracket", () => {
     const withResolved: Registry = {
       entries: new Map([
         ["zod", { name: "zod", urls: ["https://zod.dev/llms.txt"], description: "Zod" }],
@@ -107,7 +107,7 @@ describe("listLibrariesText (PAR-707: kind bracket)", () => {
 
 import { writeProjectRecord } from "../src/project-store.js";
 
-describe("listLibrariesText (PAR-656: warming… marker and project line)", () => {
+describe("listLibrariesText (warming… marker and project line)", () => {
   it("appends warming… inside the status bracket for entries the startup autowarm has in flight", () => {
     writeCache("react", "https://react.dev/llms-full.txt", "# React\n\nProse.");
     const text = listLibrariesText(registry, { warming: new Set(["react", "pgvector"]), projectDir: dir });
@@ -148,14 +148,14 @@ describe("listLibrariesText (PAR-656: warming… marker and project line)", () =
   });
 });
 
-describe("listLibrariesText: the config header (D-18, PAR-657)", () => {
+describe("listLibrariesText: the config header", () => {
   const oneLibrary = (name: string): string => {
     const path = join(dir, `${name}.json`);
     writeFileSync(path, JSON.stringify({ libraries: [{ name, urls: [`https://${name}.example.com/llms.txt`] }] }), "utf8");
     return path;
   };
 
-  it("PAR-989: model-visible config header omits an absolute config path", () => {
+  it("model-visible config header omits an absolute config path", () => {
     const path = oneLibrary("private-config");
     const reg = loadRegistryFrom({ files: [{ path, scope: "env", legacy: false }], notes: [] });
     const out = listLibrariesText(reg, { cwd: join(dir, "other-project"), home: join(dir, "other-home") });
@@ -163,7 +163,7 @@ describe("listLibrariesText: the config header (D-18, PAR-657)", () => {
     expect(out).not.toContain(path);
   });
 
-  it("PAR-989: model-visible config notes omit path-bearing diagnostics", () => {
+  it("model-visible config notes omit path-bearing diagnostics", () => {
     const path = oneLibrary("private-notes");
     const reg = loadRegistryFrom({ files: [{ path, scope: "env", legacy: false }], notes: [`could not read ${path}`] });
     const out = listLibrariesText(reg, { cwd: join(dir, "other-project"), home: join(dir, "other-home") });
@@ -205,7 +205,7 @@ describe("listLibrariesText: the config header (D-18, PAR-657)", () => {
     expect(listLibrariesText(registry, { cwd: dir, home: dir }).split("\n")[0]).toBe("config: VIBECTX_CONFIG=[redacted]");
   });
 
-  it("S2: config-supplied name, aliases and description are cleaned before they are rendered", () => {
+  it("config-supplied name, aliases and description are cleaned before they are rendered", () => {
     // A committed config is a file the reader may not have written; a terminal escape or a
     // bidi override in it must not survive into the tool's answer.
     const path = join(dir, "nasty.json");
@@ -226,10 +226,10 @@ describe("listLibrariesText: the config header (D-18, PAR-657)", () => {
     const text = listLibrariesText(loadRegistry(path), { cwd: dir, home: dir });
     // (newlines excepted: the output is a list)
     expect(text).not.toMatch(/[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/);
-    expect(text).toMatch(/- \*\*acme\[31m\*\* \(aka acmejs\) — Acme\[2J platform docs/);
+    expect(text).toMatch(/- \*\*acme\*\* \(aka acmejs\) — Acme platform docs/);
   });
 
-  it("S2: an over-long config-supplied name, alias or description is clipped, not printed whole", () => {
+  it("an over-long config-supplied name, alias or description is clipped, not printed whole", () => {
     // Cleaning alone leaves length: a config can carry a 5 KB `description`, and one entry
     // must not be able to bury the other twenty-nine rows of the answer.
     const path = join(dir, "long.json");
@@ -264,8 +264,8 @@ describe("listLibrariesText: the config header (D-18, PAR-657)", () => {
   });
 });
 
-describe("A19/PAR-728: doctor's verdict surfaced in list_libraries", () => {
-  it("PAR-704 shape: an entry doctor found unhealthy (index-only, probe failing) is marked, even though the cache shows it as cleanly cached", () => {
+describe("doctor's verdict surfaced in list_libraries", () => {
+  it("an entry doctor found unhealthy (index-only, probe failing) is marked, even though the cache shows it as cleanly cached", () => {
     writeCache("fastify", "https://fastify.dev/llms.txt", "# Fastify\n- [A](/docs/A.md)\n- [B](/docs/B.md)\n- [C](/docs/C.md)");
     saveDoctorVerdicts([
       {
@@ -291,7 +291,7 @@ describe("A19/PAR-728: doctor's verdict surfaced in list_libraries", () => {
     expect(text).not.toContain("[doctor:");
   });
 
-  it("security-architect S-1: never renders doctor's free-text reasons, even a hostile one — only the closed kind enum and the check date", () => {
+  it("never renders doctor's free-text reasons, even a hostile one — only the closed kind enum and the check date", () => {
     // The persisted store is process-global; `reasons` can carry config-authored probeQuery
     // text or a raw error message from a DIFFERENT project's own doctor run. list_libraries
     // must never repeat that text, regardless of what it says.
@@ -312,8 +312,8 @@ describe("A19/PAR-728: doctor's verdict surfaced in list_libraries", () => {
   });
 });
 
-describe("A4 (PAR-717) — a corrupt .meta.json no longer crashes list_libraries", () => {
-  it("reports the entry not cached instead of throwing (audit finding 4.5: list-libraries.ts:37 was unguarded and untested)", () => {
+describe("a corrupt .meta.json does not crash list_libraries", () => {
+  it("reports the entry not cached instead of throwing", () => {
     const url = "https://fastify.dev/llms.txt";
     writeCache("fastify", url, "# Fastify\n- [A](/docs/A.md)");
     const metaPath = join(dir, libDirName("fastify"), `${urlSlug(url)}.meta.json`);

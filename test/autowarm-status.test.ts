@@ -3,16 +3,16 @@ import { autowarmStatus, resetAutowarm, markAutowarmStarted, addInFlight, delete
 import { autowarmStatus as autowarmStatusViaAutowarm, resetAutowarm as resetAutowarmViaAutowarm } from "../src/autowarm.js";
 
 /**
- * A8 / PAR-721, Move 5: the state autowarm.ts used to own directly (`inFlight`, `started`)
- * moved here, because TypeScript forbids reassigning an imported `let` across a module
- * boundary (D-68: `tsc` TS2632 on a bare `import { started }`, TS2540 / a runtime TypeError
- * on the `import * as ns` workaround) while mutating an imported `const Set` is legal. So the
- * module that owns the state now owns its mutators too, and hands out only accessors —
- * `autowarmStatus()` returns the live Set typed `ReadonlySet` (a type-level guard: the
- * returned object IS the live state, never a copy), never a bare mutable binding.
+ * The state autowarm.ts used to own directly (`inFlight`, `started`) lives here, because
+ * TypeScript forbids reassigning an imported `let` across a module boundary (`tsc` TS2632
+ * on a bare `import { started }`, TS2540 / a runtime TypeError on the `import * as ns`
+ * workaround) while mutating an imported `const Set` is legal. So the module that owns the
+ * state now owns its mutators too, and hands out only accessors — `autowarmStatus()` returns
+ * the live Set typed `ReadonlySet` (a type-level guard: the returned object IS the live state,
+ * never a copy), never a bare mutable binding.
  *
- * autowarm.ts re-exports `autowarmStatus` / `resetAutowarm` (the one shim this move is
- * allowed) so its own existing importers (test/autowarm.test.ts, test/server.test.ts) see no
+ * autowarm.ts re-exports `autowarmStatus` / `resetAutowarm` (its one compatibility
+ * shim) so its own existing importers (test/autowarm.test.ts, test/server.test.ts) see no
  * change. index.ts continues to import `autowarmStatus` through that re-export too — its
  * `index.ts:48` check (`autowarmStatus().inFlight.size > 0`) is the real consumer this state
  * exists for: an unref'd timer that only fires when something else (a live in-flight fetch)

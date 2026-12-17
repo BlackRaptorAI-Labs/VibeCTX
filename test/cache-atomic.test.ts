@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-/** Records every writeFileSync / renameSync the cache performs, in order (S4, PAR-656). */
+/** Records every writeFileSync / renameSync the cache performs, in order. */
 const calls: { op: "write" | "rename"; path: string; to?: string }[] = [];
 vi.mock("node:fs", async (importOriginal) => {
   const fs = await importOriginal<typeof import("node:fs")>();
@@ -36,7 +36,7 @@ afterEach(() => {
 const URL_ = "https://react.dev/llms.txt";
 
 describe("cache write discipline (temp file + rename, content before meta)", () => {
-  it("N-5: writeCache stages BOTH temp files, then renames content and meta back to back — nothing but a rename sits in the new-content/old-meta window", () => {
+  it("writeCache stages BOTH temp files, then renames content and meta back to back — nothing but a rename sits in the new-content/old-meta window", () => {
     writeCache("react", URL_, "# React", '"v1"');
     expect(calls.map((c) => c.op)).toEqual(["write", "write", "rename", "rename"]);
     for (const c of calls.filter((c) => c.op === "write")) expect(c.path).toMatch(/\.tmp$/);

@@ -5,8 +5,8 @@ import { join } from "node:path";
 import { stubPublicDns } from "./helpers/public-dns.js";
 
 /**
- * A3 (PAR-716) · one index session for the whole refresh loop, not one read-then-write per
- * library — the same R2 fix `warm` and `autowarm` already carry (`IndexSession`'s own doc
+ * One index session for the whole refresh loop, not one read-then-write per
+ * library — the same batching `warm` and `autowarm` already carry (`IndexSession`'s own doc
  * comment in search-index.ts).
  *
  * Counted at the `node:fs` boundary, the same technique `search-index-session.test.ts` uses
@@ -18,19 +18,17 @@ import { stubPublicDns } from "./helpers/public-dns.js";
  * WHAT "one session" ACTUALLY COSTS, measured here rather than assumed: when at least one
  * library's content CHANGED, `add()`'s lazy snapshot reads once; `flush()` re-reads once more
  * before writing, by design — NARROWING, not closing, the window in which a concurrent writer
- * could lose an entry (F-3, PAR-740 — wording only; the read/write counts this test asserts are
- * unchanged; `IndexSession`'s own doc comment in search-index.ts carries the corrected claim);
- * `writeIndex()` itself reads once more through `newerSchemaVersion`'s own guard
- * (atomic-store.ts:136-144, unchanged by this item).
+ * could lose an entry (`IndexSession`'s own doc comment in search-index.ts states the exact
+ * guarantee); `writeIndex()` itself reads once more through `newerSchemaVersion`'s own guard
+ * (atomic-store.ts:136-144).
  * That is THREE reads and ONE write for the whole loop — not the "exactly one read, exactly
- * one write" the go-card's done-when states verbatim. Round 1 (code-reviewer, S5) found the
- * FIRST of those three elidable: when nothing in the whole loop actually changed, `add()` now
- * cancels a pending `remove()` instead of rebuilding an identical entry, so `pending` ends the
- * loop empty and `flush()` returns before its own re-read — ONE read, ZERO writes, also
+ * one write" a naive reading would expect. The FIRST of those three is elided when nothing in
+ * the whole loop actually changed: `add()` cancels a pending `remove()` instead of rebuilding
+ * an identical entry, so `pending` ends the loop empty and `flush()` returns before its own re-read — ONE read, ZERO writes, also
  * measured below. The claim this test actually proves, and the one that matters, is that the
  * count is CONSTANT in the number of libraries refreshed, not the literal "1" — a 3-library
- * and a 30-library refresh cost the same reads and writes either way. The instrumentation below measures this reduction;
- * see the phase report for the full disposition of this done-when.
+ * and a 30-library refresh cost the same reads and writes either way. The instrumentation
+ * below measures this.
  */
 
 const counts = vi.hoisted(() => ({ indexReads: 0, indexWrites: 0 }));
@@ -83,7 +81,7 @@ function stubFetch(pages: Record<string, string>) {
 }
 
 /** A registry of `n` curated (non-resolved) libraries, each with a distinct URL — the class
- *  A3's session actually batches (a resolved entry re-indexes through `resolvePackage`, its
+ *  the refresh session actually batches (a resolved entry re-indexes through `resolvePackage`, its
  *  own single-document write, out of this session's scope — see refresh.ts). */
 function curatedRegistry(n: number): { registry: Registry; pages: Record<string, string> } {
   const entries = new Map<string, { name: string; urls: string[] }>();
@@ -110,7 +108,7 @@ function seedIndex(n: number): void {
   writeIndex(libraries as Map<string, NonNullable<ReturnType<typeof indexDocument>>>, () => {});
 }
 
-describe("A3 (PAR-716) · one index session per refresh, not one per library", () => {
+describe("one index session per refresh, not one per library", () => {
   it("[MEASURED] a 30-library refresh reads index.json a CONSTANT number of times, not once per library", async () => {
     const SIZE = 30;
     seedIndex(SIZE);
@@ -123,18 +121,17 @@ describe("A3 (PAR-716) · one index session per refresh, not one per library", (
     await refreshToolText(registry);
     const after = { reads: counts.indexReads, writes: counts.indexWrites };
 
-    // Round 2 (test-auditor, F3): the "after" figure is a real, observed count from this run.
-    // The "before" figure is NOT — it is arithmetic from the audit's own per-library estimate
-    // (src/refresh.ts's OLD invalidateIndex-then-indexCachedDocument shape: ~3 reads + ~2
-    // writes per library), never independently re-measured against the pre-A3 code by this
-    // test. Labelled ESTIMATED, not folded into the same MEASURED line, so the two registers
+    // The "after" figure is a real, observed count from this run. The "before" figure is
+    // NOT — it is arithmetic from a per-library estimate of the older
+    // invalidateIndex-then-indexCachedDocument shape (~3 reads + ~2 writes per library), never
+    // independently re-measured against that code by this test. Labelled ESTIMATED, not folded into the same MEASURED line, so the two registers
     // are never confused with each other.
     // eslint-disable-next-line no-console
-    console.log(`[A3 MEASURED] ${SIZE}-library refresh: ${after.reads} index.json read(s), ${after.writes} write(s)`);
+    console.log(`[MEASURED] ${SIZE}-library refresh: ${after.reads} index.json read(s), ${after.writes} write(s)`);
     // eslint-disable-next-line no-console
-    console.log(`[A3 ESTIMATED, pre-fix] ~${SIZE * 3} reads, ~${SIZE * 2} writes — one invalidate + one reindex per library, never independently re-measured here`);
+    console.log(`[ESTIMATED, without a shared index session] ~${SIZE * 3} reads, ~${SIZE * 2} writes — one invalidate + one reindex per library, never independently re-measured here`);
 
-    expect(after.writes).toBe(1); // ONE writeIndex for the whole loop, exactly as the done-when states
+    expect(after.writes).toBe(1); // ONE writeIndex for the whole loop
     expect(after.reads).toBeLessThanOrEqual(3); // one lazy read, one flush re-read, one writeIndex schema check
     expect(after.reads).toBeGreaterThan(0); // and it is not zero — the fix is real, not a no-op
 
@@ -170,10 +167,10 @@ describe("A3 (PAR-716) · one index session per refresh, not one per library", (
     await refreshToolText(big.registry);
     const largeReads = counts.indexReads;
 
-    expect(largeReads).toBe(smallReads); // O(1) in library count, not O(n) — the actual claim behind the done-when
+    expect(largeReads).toBe(smallReads); // O(1) in library count, not O(n) — the property that matters
   });
 
-  it("[MEASURED] round 1 (S5): when nothing changed, a 30-library refresh reads index.json ONCE and writes NOTHING", async () => {
+  it("[MEASURED] when nothing changed, a 30-library refresh reads index.json ONCE and writes NOTHING", async () => {
     const SIZE = 30;
     seedIndex(SIZE);
     resetSearchIndexMemo();
@@ -189,7 +186,7 @@ describe("A3 (PAR-716) · one index session per refresh, not one per library", (
     await refreshToolText(registry);
 
     // eslint-disable-next-line no-console
-    console.log(`[A3 MEASURED] ${SIZE}-library refresh, nothing changed: ${counts.indexReads} index.json read(s), ${counts.indexWrites} write(s)`);
+    console.log(`[MEASURED] ${SIZE}-library refresh, nothing changed: ${counts.indexReads} index.json read(s), ${counts.indexWrites} write(s)`);
 
     expect(counts.indexReads).toBe(1); // the lazy snapshot read — nothing left to re-read or write for
     expect(counts.indexWrites).toBe(0);

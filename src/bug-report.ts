@@ -1,5 +1,5 @@
 import { ISSUE_NEW_URL } from "./repository.js";
-/** C6: deliberately allowlisted facts only. Never serialize an Error, tool response, URL, or path. */
+/** Deliberately allowlisted facts only. Never serialize an Error, tool response, URL, or path. */
 export type BugOperation = "get_docs" | "refresh" | "resolve_library" | "warm_project" | "doctor" | "search" | "list_libraries" | "startup";
 export type BugWhere = "network" | "cache" | "configuration" | "retrieval" | "startup";
 export type BugErrorClass = "NetworkError" | "CacheError" | "ConfigError" | "ParseError" | "TypeError" | "RangeError" | "UnknownError";

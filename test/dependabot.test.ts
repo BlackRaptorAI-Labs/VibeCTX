@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { expect, it } from "vitest";
 
-it("PAR-820: Dependabot schedules github-actions updates at the repository root", () => {
+it("Dependabot schedules github-actions updates at the repository root", () => {
   const path = new URL("../.github/dependabot.yml", import.meta.url);
   expect(existsSync(path), "the repository must configure action updates").toBe(true);
   // JSON is a YAML subset. Keeping this small document in that subset lets this test
@@ -19,7 +19,7 @@ it("PAR-820: Dependabot schedules github-actions updates at the repository root"
   expect(config.registries).toBeUndefined();
 });
 
-it("PAR-820: both covered workflows retain complete immutable action pins and version comments", () => {
+it("both covered workflows retain complete immutable action pins and version comments", () => {
   for (const filename of ["ci.yml", "doctor.yml"]) {
     const workflow = readFileSync(new URL(`../.github/workflows/${filename}`, import.meta.url), "utf8");
     const actions = [...workflow.matchAll(/^\s*(?:- )?uses:\s*(actions\/[^\n]+)/gm)].map((match) => match[1].trim());
@@ -29,7 +29,7 @@ it("PAR-820: both covered workflows retain complete immutable action pins and ve
 });
 
 
-it("PAR-820: every external action in every workflow has an immutable commit pin", () => {
+it("every external action in every workflow has an immutable commit pin", () => {
   const directory = new URL("../.github/workflows/", import.meta.url);
   const files = readdirSync(directory).filter((file) => /\.ya?ml$/.test(file));
   expect(files.length).toBeGreaterThan(0);

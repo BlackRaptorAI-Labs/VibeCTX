@@ -2,7 +2,7 @@ import { closeSync, constants as fsConstants, fchmodSync, fstatSync, lstatSync, 
 import { join } from "node:path";
 
 /**
- * The file-write discipline every store in the cache directory shares (S4 / S-C, PAR-656):
+ * The file-write discipline every store in the cache directory shares:
  * the document cache (src/cache.ts), the resolution store (src/resolved-store.ts) and the
  * project records (src/project-store.ts).
  *
@@ -21,9 +21,9 @@ export const tempPathFor = (path: string): string => `${path}.${process.pid}.${D
 
 /** Matches exactly the names `tempPathFor` produces — `.<pid>.<ms>.tmp` — so a file a person
  *  happens to have called `notes.tmp` is never swept. The second group is the `<ms>` stamp.
- *  PAR-1034 (final audit L-7): the stamp must be 13 digits, the width `Date.now()` has had since
- *  2001 and keeps until 2286. Any digits used to match, and age was read from that number, so a
- *  person's `backup.1.2.tmp` counted as an ancient orphan and was deleted. */
+ *  The stamp must be 13 digits, the width `Date.now()` has had since 2001 and keeps until 2286.
+ *  Matching any digits would read age from that number, so a person's `backup.1.2.tmp` would
+ *  count as an ancient orphan and be deleted. */
 export const TEMP_FILE_PATTERN = /\.\d+\.(\d{13})\.tmp$/;
 
 /** A temp file is only an ORPHAN once it is old enough that no writer could still be inside
@@ -37,23 +37,23 @@ export const SWEEP_MIN_AGE_MS = 60_000;
 /** Write `path` via a temp file in the same directory and an atomic rename. The temp file is
  *  removed if the write fails.
  *
- *  `opts.mode` (PAR-791, defaulted to `0o600` by PAR-862): the permission bits the TEMP file is
- *  created with. PAR-862 — every actual caller in this codebase already passes `{ mode: 0o600 }`
+ *  `opts.mode` (default `0o600`): the permission bits the TEMP file is
+ *  created with. Every actual caller in this codebase already passes `{ mode: 0o600 }`
  *  explicitly (CONFIRMED: `grep -rln "writeAtomic(" src/*.ts` finds exactly six call sites —
  *  `activity-log.ts`, `cache.ts`, `doctor-store.ts`, `project-store.ts`, `resolved-store.ts`, and
  *  this file's own `writeIndex` caller in `search-index.ts` — every one already `0o600`, none
  *  outside the cache directory), so this default changes no CURRENT caller's behaviour; it exists
  *  so a FUTURE store added to this cache directory that forgets to pass `mode` still gets
  *  owner-only rather than the platform default (`0o666` minus umask) — the same "one shared
- *  function, not six places to remember it" reasoning `ensureCacheRoot` already applies to
- *  directory creation, now applied to file creation too. `renameSync` replaces whatever
+ *  function, not six places to remember it" reasoning `ensureCacheRoot` applies to
+ *  directory creation, applied to file creation too. `renameSync` replaces whatever
  *  permissions `path` already had with the temp file's, so an existing world-readable file from
  *  before a caller started passing (or defaulting to) `mode` is corrected on its very next write,
  *  not merely held steady. Only affects file CREATION (POSIX `open()`'s mode is ignored when the
  *  path already exists) — moot here, since `tempPathFor` names each temp file uniquely
  *  (`<pid>.<ms>`), so it is always newly created.
  *
- *  `flag: "wx"` (PAR-860, `O_CREAT|O_EXCL`): the default `writeFileSync` flag (`"w"`,
+ *  `flag: "wx"` (`O_CREAT|O_EXCL`): the default `writeFileSync` flag (`"w"`,
  *  `O_WRONLY|O_CREAT|O_TRUNC`) FOLLOWS a symlink already sitting at the destination — and
  *  `tempPathFor`'s name is predictable to within a process id and a millisecond
  *  (`${path}.${pid}.${Date.now()}.tmp`), so an attacker who can predict or race that name could
@@ -88,12 +88,12 @@ const PLATFORM_NO_FOLLOW: number | undefined = process.platform === "win32" ? un
 const NON_BLOCKING_OPEN = fsConstants.O_NONBLOCK ?? 0;
 
 /** Append `data` to the regular file at `path`, creating it with `mode` if absent, and set
- *  `mode` on the file actually opened (PAR-1030, final audit H-1). Never appends to or chmods
+ *  `mode` on the file actually opened. Never appends to or chmods
  *  whatever a symlink at `path` points at; a symlink or other non-regular file throws, and the
  *  caller's own error handling decides what to report.
  *
  *  `appendFileSync` + `chmodSync(path)` both follow a symlink at the final component, so a link
- *  planted (or swapped in after a caller's own `lstat`) redirected both onto an outside file.
+ *  planted (or swapped in after a caller's own `lstat`) would redirect both onto an outside file.
  *  POSIX: `O_NOFOLLOW` makes the open itself fail on a symlink, `O_NONBLOCK` makes it fail on a
  *  FIFO with no reader instead of hanging, and `fstat` refuses a FIFO or device that opened. Windows: no `O_NOFOLLOW`, so see `appendRegularFileWith`'s fallback. */
 export function appendRegularFile(path: string, data: string, mode = 0o600): void {
@@ -130,7 +130,7 @@ export function appendRegularFileWith(path: string, data: string, mode: number, 
         throw new Error(`refusing to append: ${path} changed while it was opened`);
       }
     }
-    // PAR-791's self-healing owner-only mode for a file created by an older release, applied to
+    // Self-healing owner-only mode for a file created by an older release, applied to
     // the descriptor so it cannot land on a link target.
     fchmodSync(fd, mode);
     const bytes = Buffer.from(data, "utf8");
@@ -146,7 +146,7 @@ export function appendRegularFileWith(path: string, data: string, mode: number, 
 
 /** Create `path` with `data` only if nothing exists there yet (`O_CREAT | O_EXCL`, which never
  *  follows a symlink), and set `mode` on the new descriptor. Returns `false`, writing nothing,
- *  when an entry already exists; other errors throw (PAR-1039: a rotated log's new live file
+ *  when an entry already exists; other errors throw (a rotated log's new live file
  *  must not replace a record another process appended first). */
 export function createRegularFileExclusive(path: string, data: string, mode = 0o600): boolean {
   let fd: number;
@@ -191,7 +191,7 @@ export function isRegularFile(path: string): boolean {
  * TEMP_FILE_PATTERN). Every error is swallowed — a missing directory, an unreadable one, a
  * file another process removed first — because this runs on the startup path.
  *
- * S-C symlink rule: the cache directory is a trust boundary, so a name is removed only when
+ * Symlink rule: the cache directory is a trust boundary, so a name is removed only when
  * `lstat` says it is a REGULAR FILE. A symlink shaped like a temp file is left alone entirely
  * — the sweep must never be the thing that deletes a path outside the cache, and leaving one
  * dangling link is a smaller harm than the alternative being wrong once.
@@ -228,13 +228,13 @@ export function sweepTempFiles(dir: string): void {
  * `projects/` (project records) and each per-library document directory, which is one level
  * under the root. Nothing deeper is walked and nothing outside the root is touched.
  *
- * S-C symlink rule: descent uses `lstat`, so a SYMLINKED child of the cache root is not a
+ * Symlink rule: descent uses `lstat`, so a SYMLINKED child of the cache root is not a
  * directory as far as this walk is concerned and is never entered — otherwise a link planted
  * in the cache would aim the sweep at temp-shaped files anywhere on the filesystem.
  */
 export function sweepCacheTempFiles(root: string): void {
-  // PAR-1034 (final audit M-4): every other operation refuses a cache root that is not a real
-  // directory (D-46); the sweep followed one and deleted temp-shaped files in the link target.
+  // Every other operation refuses a cache root that is not a real directory; following one
+  // here would delete temp-shaped files in the link target.
   try {
     if (!lstatSync(root).isDirectory()) return;
   } catch {
@@ -267,14 +267,13 @@ function isRecord(v: unknown): v is Record<string, unknown> {
 }
 
 /**
- * The on-disk file's `schemaVersion` when it parses and is NEWER than `ours` (K2); undefined
+ * The on-disk file's `schemaVersion` when it parses and is NEWER than `ours`; undefined
  * when the file is absent, corrupt, ours, older, or a symlink rather than a regular file
  * (`lstat`, never followed), or above its probe size ceiling. Shared across every store that carries a
  * `schemaVersion` and still calls this function directly (`resolved-store.ts`,
- * `search-index.ts`, `project-store.ts`, `doctor-store.ts` — four real callers, security review
- * round 3: `activity-log.ts` used to be a fifth, but PAR-795 moved its own probe into
- * `readActivityFile`'s own `lstat`/prefix-read instead, so it no longer calls this function at
- * all; `cache.ts`'s own `touchCache` never called it either, since a TTL revalidation never
+ * `search-index.ts`, `project-store.ts`, `doctor-store.ts` — four real callers;
+ * `activity-log.ts` does its own probe in `readActivityFile`'s own `lstat`/prefix-read instead,
+ * so it does not call this function at all; `cache.ts`'s own `touchCache` never called it either, since a TTL revalidation never
  * changes a record's schema): closes the symlink-safety of the SCHEMA-VERSION PROBE read for
  * all four callers in one place, the same way `writeAtomic` above closes the write side.
  * The default 8 MiB probe ceiling covers the small JSON stores. The index caller passes its
@@ -285,8 +284,7 @@ function isRecord(v: unknown): v is Record<string, unknown> {
  * that guard lives separately, at each store's own read function (`readResolvedEntries`,
  * `readDoctorVerdicts`, `readProjectRecord`, `search-index.ts`'s `readIndex`,
  * `activity-log.ts`'s `readActivityFile`), each with its own symlink/size handling suited to its
- * own read shape. See D-94 (`docs/decisions.md`) for which PAR closed which store and
- * why: `resolved-store.ts` and `doctor-store.ts` needed it because their own save functions
+ * own read shape. `resolved-store.ts` and `doctor-store.ts` needed it because their own save functions
  * read-merge-persist (a planted symlink's content would otherwise be merged into and written
  * back to the real file, not merely served once and discarded); `project-store.ts` does not
  * read-merge-persist and only needed the plainer guard.

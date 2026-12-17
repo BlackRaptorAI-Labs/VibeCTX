@@ -1,7 +1,7 @@
 {
   "name": "@blackraptorai/vibectx",
-  "version": "0.3.1",
-  "description": "Local docs-cache MCP server \u2014 fetch official library docs (llms.txt-first), cache to disk, serve to coding agents offline and deterministically.",
+  "version": "0.4.0",
+  "description": "Local docs-cache MCP server — fetch official library docs (llms.txt-first), cache to disk, serve to coding agents offline and deterministically.",
   "type": "module",
   "license": "MIT",
   "author": "Tom Hanks (BlackRaptorAI)",
@@ -39,17 +39,21 @@
     "prepublishOnly": "npm run repository:check && npm run build && npm test"
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "1.31.0",
-    "zod": "3.25.76"
+    "@modelcontextprotocol/sdk": "1.32.1",
+    "mdast-util-from-markdown": "2.1.0",
+    "undici": "7.30.1",
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
-    "semver": "^7.8.5",
+    "semver": "^7.8.6",
     "typescript": "^5.6.0",
-    "vitest": "^4.1.11"
+    "vitest": "^4.1.12"
   },
   "bundleDependencies": [
+    "mdast-util-from-markdown",
     "@modelcontextprotocol/sdk",
+    "undici",
     "zod"
   ],
   "overrides": {

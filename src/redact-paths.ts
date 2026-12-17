@@ -38,7 +38,8 @@ function cacheFolders(env: NodeJS.ProcessEnv, home: string): string[] {
   return [...folders];
 }
 
-/** D3 amends decision 10: only a real terminal may receive the literal repair path. */
+/** Only a real terminal receives the literal repair path; any other sink gets the
+ *  configuration-variable form, so stderr kept by an MCP host never holds the real folder. */
 const VERBATIM_LINE = /^chmod 700 '/;
 export function cachePermissionRepair(folder: string, isTTY = process.stderr.isTTY === true): string {
   return isTTY
@@ -51,10 +52,10 @@ const MAX_REMEMBERED_WARNINGS = 1024;
 const writtenWarnings = new Set<string>();
 
 /**
- * PAR-1044 L-5: the stderr sink for best-effort warnings. The cache folder is shown as `[cache]`
+ * The stderr sink for best-effort warnings. The cache folder is shown as `[cache]`
  * and the home folder as `~` (MCP hosts may keep stderr), and an identical warning is written
  * once per process. A `chmod 700 '…'` repair line is kept verbatim only on a real terminal.
- * Non-terminal sinks receive the configuration-variable repair form (D3). Like the
+ * Non-terminal sinks receive the configuration-variable repair form. Like the
  * `process.stderr.write` defaults it replaces, a throwing stream is left to the caller.
  */
 export function writeStderrWarning(message: string, env: NodeJS.ProcessEnv = process.env, isTTY = process.stderr.isTTY === true): void {

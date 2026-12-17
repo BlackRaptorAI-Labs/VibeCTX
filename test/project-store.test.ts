@@ -49,8 +49,8 @@ function diskRecord(overrides: Partial<ProjectRecord> = {}) {
   return { ...rest, dirHash: createHash("sha256").update(recordDir).digest("hex") };
 }
 
-describe("project record store (<cacheRoot>/projects/<hash>.json, PAR-656)", () => {
-  it("PAR-993: new warm records persist neither the absolute project dir nor path-bearing notes", () => {
+describe("project record store (<cacheRoot>/projects/<hash>.json)", () => {
+  it("new warm records persist neither the absolute project dir nor path-bearing notes", () => {
     const privateRecord = record({ dependencies: [
       { name: "x", ecosystem: "npm", source: "package.json", status: "unreachable", note: `error reading ${project}/private.txt` },
       { name: "y", ecosystem: "npm", source: "package.json", status: "unreachable", note: "error reading C:\\Users\\PERSONAL_PATH\\private.txt" },
@@ -67,7 +67,7 @@ describe("project record store (<cacheRoot>/projects/<hash>.json, PAR-656)", () 
     expect(readProjectRecord(project)?.dependencies[0]).not.toHaveProperty("note");
   });
 
-  it("PAR-993: a record with another project hash cannot be read for this project", () => {
+  it("a record with another project hash cannot be read for this project", () => {
     expect(writeProjectRecord(record())).toBe(true);
     const path = projectRecordPath(project);
     const raw = JSON.parse(readFileSync(path, "utf8"));
@@ -76,7 +76,7 @@ describe("project record store (<cacheRoot>/projects/<hash>.json, PAR-656)", () 
     expect(readProjectRecord(project)).toBeUndefined();
   });
 
-  it("PAR-993: a legacy path-bearing memo warns once, preserves failure time, and is replaced by a pathless new write", () => {
+  it("a legacy path-bearing memo warns once, preserves failure time, and is replaced by a pathless new write", () => {
     const path = projectRecordPath(project);
     mkdirSync(join(dir, "projects"), { recursive: true });
     const failedAt = "2026-09-23T00:00:00.000Z";
@@ -100,13 +100,13 @@ describe("project record store (<cacheRoot>/projects/<hash>.json, PAR-656)", () 
     expect(JSON.parse(raw).dependencies[0]).not.toHaveProperty("note");
   });
 
-  it("PAR-993: legacy memo under this filename is refused when its directory names another project", () => {
+  it("legacy memo under this filename is refused when its directory names another project", () => {
     mkdirSync(join(dir, "projects"), { recursive: true });
     writeFileSync(projectRecordPath(project), JSON.stringify({ ...record({ dir: join(project, "other") }), schemaVersion: 2 }), "utf8");
     expect(readProjectRecord(project)).toBeUndefined();
   });
 
-  it("PAR-993: legacy project-record cleanup names all cache locations without deleting documentation", () => {
+  it("legacy project-record cleanup names all cache locations without deleting documentation", () => {
     const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8");
     const guidance = readme.split("Version 2 project records still contain")[1]?.split("Validation on read is per field")[0];
     expect(guidance).toBeDefined();
@@ -134,7 +134,7 @@ describe("project record store (<cacheRoot>/projects/<hash>.json, PAR-656)", () 
     expect(readProjectRecord(project)).toEqual(record());
   });
 
-  // PAR-784 — this test is pure synchronous fs I/O (three writes, three reads) with no network,
+  // This test is pure synchronous fs I/O (three writes, three reads) with no network,
   // no timers and no loop bound by input size: MEASURED at ~88 ms running in isolation. It timed
   // out once at the default 5000 ms `testTimeout` during a full-suite run under vitest's
   // parallel worker scheduling (`npm test` spins up one worker thread per CPU core, and every
@@ -209,7 +209,7 @@ describe("project record store (<cacheRoot>/projects/<hash>.json, PAR-656)", () 
   });
 });
 
-describe("PAR-859 — a project record is symlink-safe on read", () => {
+describe("a project record is symlink-safe on read", () => {
   /**
    * Unlike `resolved-store.ts`/`doctor-store.ts`, `writeProjectRecord` does NOT read the
    * existing file to merge before writing — it serialises the `record` argument it was handed
@@ -233,9 +233,8 @@ describe("PAR-859 — a project record is symlink-safe on read", () => {
   });
 
   /**
-   * code-reviewer (Phase 1b review round, BLOCKING) PROVED with an executed probe that the test
-   * above is not the whole story: `isRegularFile`/`lstat` only inspects the LEAF (the record file
-   * itself). With `VIBECTX_CACHE_DIR` pointed at a symlink whose TARGET holds a genuinely real,
+   * The test above is not the whole story: `isRegularFile`/`lstat` only inspects the LEAF
+   * (the record file itself). With `VIBECTX_CACHE_DIR` pointed at a symlink whose TARGET holds a genuinely real,
    * valid record, the leaf check never sees a symlink — `lstat` on the full joined path resolves
    * the ROOT (an intermediate component) for ordinary traversal and finds a real regular file at
    * the far end. A different scenario from the test above; needs its own proof.
@@ -264,7 +263,7 @@ describe("PAR-859 — a project record is symlink-safe on read", () => {
   });
 });
 
-describe("PAR-859 — writeProjectRecord refuses a symlink at EITHER of its two ensureCacheRoot calls independently", () => {
+describe("writeProjectRecord refuses a symlink at EITHER of its two ensureCacheRoot calls independently", () => {
   it("refuses when the cache ROOT itself is a symlink", () => {
     const target = mkdtempSync(join(tmpdir(), "vibectx-projstore-write-symlink-target-"));
     const parent = mkdtempSync(join(tmpdir(), "vibectx-projstore-write-symlink-parent-"));
@@ -283,8 +282,8 @@ describe("PAR-859 — writeProjectRecord refuses a symlink at EITHER of its two 
   });
 
   /**
-   * PAR-859 (mutation target: writeProjectRecord's SECOND ensureCacheRoot call, on
-   * `join(root, "projects")`) — a real root does not, by itself, prove `projects/` is real: a
+   * Mutation target: writeProjectRecord's SECOND ensureCacheRoot call, on
+   * `join(root, "projects")`. A real root does not, by itself, prove `projects/` is real: a
    * symlink could be planted specifically at that one subdirectory, exactly the shape
    * `writeCache`'s own two-call root/library-directory check already treats as independent
    * (see that function's own comment). This is caught ONLY by checking the SECOND call's own
@@ -306,13 +305,13 @@ describe("PAR-859 — writeProjectRecord refuses a symlink at EITHER of its two 
   });
 });
 
-describe("A16/PAR-725 and PAR-993: the schema version bump is pinned by an exact value, not only by reference to itself", () => {
+describe("the schema version bump is pinned by an exact value, not only by reference to itself", () => {
   it("PROJECT_RECORD_SCHEMA_VERSION is 3 — directory hash replaces the stored path", () => {
     expect(PROJECT_RECORD_SCHEMA_VERSION).toBe(3);
   });
 });
 
-describe("K2 — upgrade policy: a LOWER schemaVersion is replaced, only a HIGHER one is protected", () => {
+describe("upgrade policy: a LOWER schemaVersion is replaced, only a HIGHER one is protected", () => {
   it("lower: ignored on read, replaced on write, no note", () => {
     mkdirSync(join(dir, "projects"), { recursive: true });
     writeFileSync(projectRecordPath(project), JSON.stringify({ schemaVersion: 0, dir: project, legacy: true }), "utf8");
@@ -333,7 +332,7 @@ describe("K2 — upgrade policy: a LOWER schemaVersion is replaced, only a HIGHE
     expect(notes.join("")).toMatch(new RegExp(`newer schemaVersion ${PROJECT_RECORD_SCHEMA_VERSION + 1}`));
   });
 
-  it("K-1: the schema gate's seeded record — a javascript: url is dropped, a traversing source drops the row, an over-long note is truncated", () => {
+  it("a seeded hostile record — a javascript: url is dropped, a traversing source drops the row, an over-long note is truncated", () => {
     mkdirSync(join(dir, "projects"), { recursive: true });
     const rows = record().dependencies;
     const longNote = "n".repeat(5026);
@@ -367,7 +366,7 @@ describe("K2 — upgrade policy: a LOWER schemaVersion is replaced, only a HIGHE
     expect(back.dependencies[3].library).toBeUndefined();
   });
 
-  it("K-1: legitimate manifest sources and https urls survive untouched", () => {
+  it("legitimate manifest sources and https urls survive untouched", () => {
     mkdirSync(join(dir, "projects"), { recursive: true });
     const rows = record().dependencies;
     const keep = [
@@ -380,7 +379,7 @@ describe("K2 — upgrade policy: a LOWER schemaVersion is replaced, only a HIGHE
     expect(readProjectRecord(project)?.dependencies).toEqual(keep);
   });
 
-  it("K-1: a source is refused for what it DOES, not for its alphabet — any relative path survives, an absolute or traversing one drops the row", () => {
+  it("a source is refused for what it DOES, not for its alphabet — any relative path survives, an absolute or traversing one drops the row", () => {
     mkdirSync(join(dir, "projects"), { recursive: true });
     const base = record().dependencies[0];
     const keep = [
@@ -417,7 +416,7 @@ describe("K2 — upgrade policy: a LOWER schemaVersion is replaced, only a HIGHE
     expect(JSON.stringify(back)).not.toContain("passwd");
   });
 
-  it("K3: an unknown status is dropped on read; failedAt must be a date when present", () => {
+  it("an unknown status is dropped on read; failedAt must be a date when present", () => {
     mkdirSync(join(dir, "projects"), { recursive: true });
     const rows = record().dependencies;
     writeFileSync(
@@ -428,7 +427,7 @@ describe("K2 — upgrade policy: a LOWER schemaVersion is replaced, only a HIGHE
     expect(readProjectRecord(project)?.dependencies).toEqual([{ ...rows[3], failedAt: "2026-09-06T05:00:00.000Z" }]);
   });
 
-  it("K1/S3: warmedAt is a STRICT ISO-8601 instant and no record string can carry a bidi override into the list_libraries footer", () => {
+  it("warmedAt is a STRICT ISO-8601 instant and no record string can carry a bidi override into the list_libraries footer", () => {
     mkdirSync(join(dir, "projects"), { recursive: true });
     const RLO = "‮";
     const write = (r: ProjectRecord) => writeFileSync(projectRecordPath(project), JSON.stringify(diskRecord(r)), "utf8");
@@ -446,10 +445,10 @@ describe("K2 — upgrade policy: a LOWER schemaVersion is replaced, only a HIGHE
       expect(readProjectRecord(project)?.warmedAt, good).toBe(good);
     }
 
-    // PAR-801 — `cache-meta.ts`'s ISO_INSTANT was bounded to `(\.\d{1,9})?` (an earlier
-    // unbounded-timestamp finding); `activity-log.ts` copied the fixed, bounded form, but this
-    // file's own copy was carried forward still unbounded. `Date.parse` alone is not a length
-    // backstop (MEASURED, cache-meta.ts's own comment): `Date.parse("2020-01-01T00:00:00." +
+    // The fractional seconds must be bounded to `(\.\d{1,9})?`, as in `cache-meta.ts`'s
+    // ISO_INSTANT and `activity-log.ts`; an unbounded fraction lets a huge timestamp through.
+    // `Date.parse` alone is not a length backstop (MEASURED, cache-meta.ts's own comment):
+    // `Date.parse("2020-01-01T00:00:00." +
     // "1".repeat(10_000) + "Z")` returns a finite timestamp, so the shape check must reject the
     // length itself before `Date.parse` ever runs.
     const hostile = `2026-09-06T06:00:00.${"1".repeat(10_000)}Z`;

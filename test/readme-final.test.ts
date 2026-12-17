@@ -28,7 +28,7 @@ const mib = (bytes: number) => bytes / (1024 * 1024);
 // skip launching another collector. It runs no callbacks; a real test run with that flag
 // accidentally set still fails below instead of silently bypassing the count check.
 const collected = process.env.VIBECTX_README_COLLECTION === "1" ? undefined
-  : JSON.parse(execFileSync(process.execPath, [join(root, "node_modules/vitest/vitest.mjs"), "list", "--json"], {
+  : JSON.parse(execFileSync(process.execPath, [join(root, "node_modules/vitest/vitest.mjs"), "list", "--json", "--exclude", "internal/test/**"], {
     cwd: root, encoding: "utf8", timeout: 120_000, maxBuffer: 8 * 1024 * 1024,
     env: { ...process.env, VIBECTX_README_COLLECTION: "1" },
   })) as { name: string; file: string }[];
@@ -38,6 +38,8 @@ it("final README: verification numbers equal Vitest's actual collected tests and
   if (collected === undefined) throw new Error("README test collection is missing");
   expect(collected.length).toBeGreaterThan(0);
   expect(collected.some((test) => test.file.endsWith("/test/readme-final.test.ts"))).toBe(true);
+  // The README counts the public suite only; private-only tests under internal/test are excluded.
+  expect(collected.filter((test) => test.file.includes("/internal/test/"))).toEqual([]);
   const files = new Set(collected.map((test) => test.file));
   expect(readme).toContain(`${pkg.version} verification: **${number(collected.length)} tests in ${number(files.size)} files**.`);
 });

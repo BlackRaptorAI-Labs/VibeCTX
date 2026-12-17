@@ -42,7 +42,7 @@ const base: Omit<ActivityEntry, "timestamp"> = {
   outcome: "matched",
 };
 
-describe("PAR-794: README's `vibectx log` example table matches formatActivityLogTable's real output", () => {
+describe("README's `vibectx log` example table matches formatActivityLogTable's real output", () => {
   it("regenerates byte-for-byte from the same four entries README documents", () => {
     const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8");
     const entries: ActivityEntry[] = [
@@ -59,7 +59,7 @@ describe("PAR-794: README's `vibectx log` example table matches formatActivityLo
   });
 });
 
-describe("shouldLog (D-51: off switch, mirrors shouldAutowarm exactly)", () => {
+describe("shouldLog (off switch, mirrors shouldAutowarm exactly)", () => {
   it("on by default; off only for an explicit truthy value; '0'/'false'/'' stay on", () => {
     expect(shouldLog({})).toBe(true);
     expect(shouldLog({ VIBECTX_NO_LOG: "1" })).toBe(false);
@@ -91,13 +91,13 @@ describe("activity log (<cacheRoot>/activity.json)", () => {
   });
 
   /**
-   * PAR-805 (mutation target: readActivityEntries's isRegularFile guard) — before this,
-   * `readActivityEntries` called a bare `readFileSync(activityLogPath(), "utf8")` with no
-   * `lstat` guard at all, so a symlink planted at `activity.json`'s own path was followed and
-   * its target's bytes parsed as if they were the log. `isRegularFile` (`atomic-store.ts`)
-   * refuses it the same way a missing or corrupt file already reads: as `[]`, never a throw.
+   * Mutation target: readActivityEntries's leaf `lstat` guard. A bare
+   * `readFileSync(activityLogPath(), "utf8")` with no `lstat` guard would follow a symlink
+   * planted at `activity.json`'s own path and parse its target's bytes as if they were the log.
+   * The leaf `lstat` check refuses it the same way a missing or corrupt file already reads: as
+   * `[]`, never a throw.
    */
-  it("PAR-805: readActivityEntries refuses a symlink planted at activity.json's own path — reads back empty, not through the link", () => {
+  it("readActivityEntries refuses a symlink planted at activity.json's own path — reads back empty, not through the link", () => {
     recordActivity(base, { now: () => new Date("2026-09-17T18:00:00.000Z") });
     expect(readActivityEntries()).toHaveLength(1); // the real file round-trips first
     const sibling = join(dir, "sibling.json");
@@ -113,11 +113,11 @@ describe("activity log (<cacheRoot>/activity.json)", () => {
   });
 
   /**
-   * Round-3 review finding (BLOCKING, security) — the leaf-only guard above never sees a
+   * Security: the leaf-only guard above never sees a
    * symlinked cache ROOT: `lstat` on the full joined path resolves an intermediate symlinked
    * component for ordinary traversal and finds a real regular file at the far end, the same gap
-   * `resolved-store.ts`/`project-store.ts`/`doctor-store.ts`/`search-index.ts` each closed with
-   * their own `isRealDirectory(cacheRoot())` guard — `activity-log.ts` never had the equivalent.
+   * `resolved-store.ts`/`project-store.ts`/`doctor-store.ts`/`search-index.ts` each close with
+   * their own `isRealDirectory(cacheRoot())` guard — `activity-log.ts` needs the same guard.
    */
   it("readActivityEntries refuses even when only the cache ROOT is a symlink, whose target genuinely holds a valid activity.json", () => {
     const target = mkdtempSync(join(tmpdir(), "vibectx-activity-root-symlink-target-"));
@@ -140,15 +140,14 @@ describe("activity log (<cacheRoot>/activity.json)", () => {
   });
 
   /**
-   * PAR-790 (mutation target: readActivityEntries's size bound) — before this, `readActivityEntries`
-   * was the one cache-directory reader with no size check at all: a bare `readFileSync` +
-   * `JSON.parse`, unlike `readMetaFile`/`readIndex`/`readConfigFile`'s own `lstatSync`-then-size
-   * pattern. A file over `MAX_ACTIVITY_FILE_BYTES` is refused (read as empty) before it is ever
+   * Mutation target: readActivityEntries's size bound. Without it, `readActivityEntries` would
+   * be a bare `readFileSync` + `JSON.parse`, unlike `readMetaFile`/`readIndex`/`readConfigFile`'s
+   * own `lstatSync`-then-size pattern. A file over `MAX_ACTIVITY_FILE_BYTES` is refused (read as empty) before it is ever
    * read or parsed — proven here by a file whose declared size the assertion checks first (so a
    * change to the bound's VALUE, not just its existence, would be caught too), then confirming
    * the oversized file reads as `[]`, and a file just at the boundary still round-trips.
    */
-  it("PAR-790: refuses a file over MAX_ACTIVITY_FILE_BYTES, checked with lstat BEFORE any parse — a file at the boundary still reads", () => {
+  it("refuses a file over MAX_ACTIVITY_FILE_BYTES, checked with lstat BEFORE any parse — a file at the boundary still reads", () => {
     // VALID JSON, deliberately oversized (not merely too big to parse, which would read as []
     // for an unrelated reason and prove nothing about the size check specifically): without the
     // size check this parses fine and `toActivityEntry` clips `query` down to MAX_QUERY_CHARS,
@@ -171,16 +170,16 @@ describe("activity log (<cacheRoot>/activity.json)", () => {
     expect(readdirSync(dir)).toEqual(["activity.json"]);
     const raw = JSON.parse(readFileSync(join(dir, "activity.json"), "utf8").trim());
     expect(raw.schemaVersion).toBe(ACTIVITY_LOG_SCHEMA_VERSION);
-    // PAR-813/PAR-807 (Phase 4) — `finalUrl` and `urlHadQuery` are new keys APPENDED after
-    // `url` (K1, amended): `base` here has neither a redirect nor a query string, so both are
-    // correctly absent from this particular entry — see the dedicated PAR-813/PAR-807 tests
-    // below for the case where they are present.
+    // `finalUrl` and `urlHadQuery` are optional keys APPENDED after `url`: `base` here has
+    // neither a redirect nor a query string, so both are correctly absent from this particular
+    // entry — see the dedicated finalUrl/urlHadQuery tests below for the case where they are
+    // present.
     expect(Object.keys(raw)).toEqual(["schemaVersion", "tool", "library", "query", "url", "contentHash", "fresh", "outcome", "timestamp"]);
     expect(readActivityEntries()).toEqual([{ ...base, timestamp: "2026-09-17T18:00:00.000Z" }]);
   });
 
   /**
-   * PAR-798 — the existing key-order test just above only exercises the WRITE path (it reads
+   * The existing key-order test just above only exercises the WRITE path (it reads
    * the raw bytes off disk with `JSON.parse`), and only with several optional fields UNSET. A
    * prior bug (now fixed) had the read path and the write path produce a DIFFERENT key order for
    * the same logical entry; this test pins the READ path specifically (`readActivityEntries`,
@@ -191,7 +190,7 @@ describe("activity log (<cacheRoot>/activity.json)", () => {
    * fresh write AND on a read-back — so today this cannot actually diverge; this test is the
    * regression guard that keeps it that way, independent of that comment being true.
    */
-  it("PAR-798: readActivityEntries produces the exact, fully-specified key order with every optional field set", () => {
+  it("readActivityEntries produces the exact, fully-specified key order with every optional field set", () => {
     const full: Omit<ActivityEntry, "timestamp"> = {
       tool: "get_docs",
       library: "react",
@@ -230,13 +229,13 @@ describe("activity log (<cacheRoot>/activity.json)", () => {
     ]);
   });
 
-  it("PAR-791: activity.json is written owner-only (0600), and the cache root it creates is 0700", () => {
+  it("activity.json is written owner-only (0600), and the cache root it creates is 0700", () => {
     recordActivity(base);
     expect(statSync(join(dir, "activity.json")).mode & 0o777).toBe(0o600);
     expect(statSync(dir).mode & 0o777).toBe(0o700);
   });
 
-  it("PAR-791: the 0700 mode is really applied by recordActivity's own mkdirSync, not merely true of a temp directory that already happened to be 0700", () => {
+  it("the 0700 mode is really applied by recordActivity's own mkdirSync, not merely true of a temp directory that already happened to be 0700", () => {
     // `dir` (this file's beforeEach fixture) is an mkdtempSync directory, already 0700 by
     // Node's own default — asserting against it alone cannot tell "recordActivity passed
     // mode: 0o700" apart from "the directory was 0700 anyway". A nested directory ONLY
@@ -252,7 +251,7 @@ describe("activity log (<cacheRoot>/activity.json)", () => {
     }
   });
 
-  it("PAR-791: a file left world-readable by an older version is corrected to 0600 on its next append", () => {
+  it("a file left world-readable by an older version is corrected to 0600 on its next append", () => {
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, "activity.json"), JSON.stringify({ schemaVersion: ACTIVITY_LOG_SCHEMA_VERSION, ...base, timestamp: "2026-09-17T18:00:00.000Z" }) + "\n", "utf8");
     chmodSync(join(dir, "activity.json"), 0o644);
@@ -261,7 +260,7 @@ describe("activity log (<cacheRoot>/activity.json)", () => {
     expect(statSync(join(dir, "activity.json")).mode & 0o777).toBe(0o600);
   });
 
-  it("writeAtomic (atomic-store.ts): an explicit mode is applied to the file; omitting it now defaults to 0600 (PAR-862 — supersedes this test's own PAR-791-era version, which pinned that omitting `mode` kept whatever the platform default was; every actual caller in this codebase already passes 0o600 explicitly, so this default only protects a FUTURE caller that forgets to)", () => {
+  it("writeAtomic (atomic-store.ts): an explicit mode is applied to the file; omitting it defaults to 0600 (every actual caller in this codebase already passes 0o600 explicitly, so this default only protects a FUTURE caller that forgets to)", () => {
     const withMode = join(dir, "with-mode.json");
     writeAtomic(withMode, "{}", { mode: 0o600 });
     expect(statSync(withMode).mode & 0o777).toBe(0o600);
@@ -297,7 +296,7 @@ describe("activity log (<cacheRoot>/activity.json)", () => {
     expect(readActivityEntries()).toEqual([]);
   });
 
-  it("K2: a file of a NEWER schemaVersion is never read from and never overwritten; a note is warned", () => {
+  it("a file of a NEWER schemaVersion is never read from and never overwritten; a note is warned", () => {
     const future = JSON.stringify({ schemaVersion: ACTIVITY_LOG_SCHEMA_VERSION + 1, entries: [{ future: true }] });
     writeFileSync(join(dir, "activity.json"), future, "utf8");
     expect(readActivityEntries()).toEqual([]);
@@ -308,14 +307,14 @@ describe("activity log (<cacheRoot>/activity.json)", () => {
   });
 
   /**
-   * Round-3 review finding (BLOCKING): PAR-795's single-read collapse put the size check BEFORE
-   * the schema-version probe — `readActivityFile` returns `schemaVersionOnDisk: undefined`
-   * whenever the file is over `MAX_ACTIVITY_FILE_BYTES`, so `recordActivity`'s newer-version
-   * guard can never fire for an oversized file: it silently overwrites an oversized, NEWER
-   * schemaVersion file with a fresh v1 log instead of refusing and warning the way K2 (above)
+   * The single read puts the size check BEFORE the schema-version
+   * probe — `readActivityFile` returns `schemaVersionOnDisk: undefined` whenever the file is
+   * over `MAX_ACTIVITY_FILE_BYTES`, so without a separate probe `recordActivity`'s newer-version
+   * guard could never fire for an oversized file: it would silently overwrite an oversized, NEWER
+   * schemaVersion file with a fresh v1 log instead of refusing and warning the way the test above
    * proves it does for an undersized one.
    */
-  it("K2 (oversized variant): an OVERSIZED file of a NEWER schemaVersion is refused and warned, not silently overwritten", () => {
+  it("oversized variant: an OVERSIZED file of a NEWER schemaVersion is refused and warned, not silently overwritten", () => {
     const oversizedQuery = "A".repeat(MAX_ACTIVITY_FILE_BYTES + 1);
     const future = JSON.stringify({
       schemaVersion: ACTIVITY_LOG_SCHEMA_VERSION + 1,
@@ -326,12 +325,12 @@ describe("activity log (<cacheRoot>/activity.json)", () => {
     const notes: string[] = [];
     recordActivity(base, { warn: (m) => notes.push(m) });
     // Refused: the file on disk is untouched (still the oversized, future-schema original), and
-    // a note is warned — the same outcome K2 already proves for an undersized future file.
+    // a note is warned — the same outcome the test above proves for an undersized future file.
     expect(readFileSync(join(dir, "activity.json"), "utf8")).toBe(future);
     expect(notes.join("")).toMatch(new RegExp(`newer schemaVersion ${ACTIVITY_LOG_SCHEMA_VERSION + 1}`));
   });
 
-  it("D-13: never throws, even when the cache directory is unwritable — the retrieval that triggered it is unaffected", () => {
+  it("never throws, even when the cache directory is unwritable — the retrieval that triggered it is unaffected", () => {
     mkdirSync(dir, { recursive: true });
     chmodSync(dir, 0o500);
     try {
@@ -344,15 +343,15 @@ describe("activity log (<cacheRoot>/activity.json)", () => {
   });
 
   /**
-   * PAR-794 (mirrors `debug.ts`'s own `debugEvent` fix, `test/debug.test.ts`'s "a diagnostic
+   * Mirrors `debug.ts`'s own `debugEvent` guard ( `test/debug.test.ts`'s "a diagnostic
    * can never change what a caller sees"): `recordActivity`'s outer `catch` block calls `warn`
    * to report the failure — but `warn` itself is caller-suppliable (production's own default is
    * `process.stderr.write`, which throws on a closed/full pipe, e.g. a piped MCP client that
-   * went away). Before this fix, that second `warn` call was NOT itself guarded, so a `warn`
-   * that throws escaped `recordActivity` entirely — violating this very function's own "NEVER
-   * THROWS (D-13)" doc-comment promise, the same class of bug `debugEvent` was fixed for.
+   * went away). That second `warn` call must itself be guarded, or a `warn` that throws
+   * escapes `recordActivity` entirely — violating this very function's own "NEVER THROWS"
+   * doc-comment promise, the same class of bug `debugEvent` guards against.
    */
-  it("PAR-794: never throws even when the failure-reporting `warn` callback itself throws", () => {
+  it("never throws even when the failure-reporting `warn` callback itself throws", () => {
     mkdirSync(dir, { recursive: true });
     chmodSync(dir, 0o500);
     try {
@@ -368,7 +367,7 @@ describe("activity log (<cacheRoot>/activity.json)", () => {
     }
   });
 
-  describe("D-51/K3: closed vocabularies and per-field validation on read (mirroring project-store.ts's toWarmRow)", () => {
+  describe("closed vocabularies and per-field validation on read (mirroring project-store.ts's toWarmRow)", () => {
     it("an unknown tool or outcome drops the ROW", () => {
       expect(toActivityEntry({ ...base, timestamp: "2026-09-17T18:00:00.000Z", tool: "delete_everything" })).toBeUndefined();
       expect(toActivityEntry({ ...base, timestamp: "2026-09-17T18:00:00.000Z", outcome: "definitely-matched" })).toBeUndefined();
@@ -390,7 +389,7 @@ describe("activity log (<cacheRoot>/activity.json)", () => {
       expect(toActivityEntry({ tool: "get_docs", outcome: "matched", timestamp: "2026-09-17T18:00:00.123Z" })).toBeDefined();
     });
 
-    it("security-architect B1: an unbounded fractional-seconds timestamp is REJECTED, not merely validated by Date.parse — the one field nothing else here length-bounds", () => {
+    it("an unbounded fractional-seconds timestamp is REJECTED, not merely validated by Date.parse — the one field nothing else here length-bounds", () => {
       // Date.parse alone is not a length backstop (MEASURED, cache-meta.ts's own comment):
       // Date.parse("2020-01-01T00:00:00." + "1".repeat(10_000) + "Z") returns a finite
       // timestamp. ISO_INSTANT's shape check must reject the length before Date.parse ever
@@ -405,7 +404,7 @@ describe("activity log (<cacheRoot>/activity.json)", () => {
       expect(toActivityEntry({ tool: "get_docs", outcome: "matched", timestamp: "2026-09-17T18:00:00.1234567890Z" })).toBeUndefined();
     });
 
-    it("PAR-794: a field that is EMPTY AFTER CLEANING (e.g. entirely control/bidi characters) falls back to absent, not an empty string", () => {
+    it("a field that is EMPTY AFTER CLEANING (e.g. entirely control/bidi characters) falls back to absent, not an empty string", () => {
       // A raw string of only zero-width/control characters has non-zero RAW length, so the old
       // `cleanField` (which checked `value.length === 0` on the raw string, before cleaning)
       // let it through to `clipText`, which strips everything and returns "" — an empty string
@@ -449,7 +448,7 @@ describe("activity log (<cacheRoot>/activity.json)", () => {
       }
     });
 
-    it("PAR-792: an internal/forbidden-host url is KEPT — validated by shape only, not the fetch-time host allow-list, so an allowInternalHosts entry's consultation is still evidenced", () => {
+    it("an internal/forbidden-host url is KEPT — validated by shape only, not the fetch-time host allow-list, so an allowInternalHosts entry's consultation is still evidenced", () => {
       const e = toActivityEntry({
         tool: "get_docs",
         outcome: "matched",
@@ -466,7 +465,7 @@ describe("activity log (<cacheRoot>/activity.json)", () => {
       expect(e2?.url).toBe("https://docs.internal/llms.txt");
     });
 
-    it("PAR-792: the url's query string is stripped (may carry a token/secret); the fragment is stripped too", () => {
+    it("the url's query string is stripped (may carry a token/secret); the fragment is stripped too", () => {
       const e = toActivityEntry({
         tool: "get_docs",
         outcome: "matched",
@@ -478,9 +477,9 @@ describe("activity log (<cacheRoot>/activity.json)", () => {
       expect(e?.url).not.toContain("super-secret");
     });
 
-    /** PAR-813 (Phase 4) — `finalUrl` (PAR-776's redirect provenance) reaches the activity log,
-     *  redacted and bounded exactly like `url`. */
-    it("PAR-813: finalUrl is redacted the same way url is, and is absent when not given", () => {
+    /** `finalUrl` (the redirect provenance) reaches the activity log, redacted and bounded
+     *  exactly like `url`. */
+    it("finalUrl is redacted the same way url is, and is absent when not given", () => {
       const withRedirect = toActivityEntry({
         tool: "get_docs",
         outcome: "matched",
@@ -499,9 +498,9 @@ describe("activity log (<cacheRoot>/activity.json)", () => {
       expect(withoutRedirect?.finalUrl).toBeUndefined();
     });
 
-    /** PAR-807 (Phase 4) — two documents differing only by query string must not render as
+    /** Two documents differing only by query string must not render as
      *  identical activity-log entries with no marker that anything was elided. */
-    describe("PAR-807: urlHadQuery marks a query/fragment that was stripped from url", () => {
+    describe("urlHadQuery marks a query/fragment that was stripped from url", () => {
       it("is true when the raw url carried a query string or a fragment", () => {
         const withQuery = toActivityEntry({ tool: "get_docs", outcome: "matched", timestamp: "2026-09-17T18:00:00.000Z", url: "https://example.com/x?v=2" });
         expect(withQuery?.urlHadQuery).toBe(true);
@@ -545,17 +544,17 @@ describe("activity log (<cacheRoot>/activity.json)", () => {
         );
         const entries = readActivityEntries();
         expect(entries).toHaveLength(2);
-        expect(entries[0].url).toBe(entries[1].url); // the identical-looking string PAR-807 is about
+        expect(entries[0].url).toBe(entries[1].url); // the identical-looking string urlHadQuery disambiguates
         expect(entries[0].urlHadQuery).toBe(true);
         expect(entries[1].urlHadQuery).toBe(true);
         expect(entries[0].contentHash).not.toBe(entries[1].contentHash); // still distinguishable
       });
     });
 
-    /** PAR-804 — a thin match (real content matched, nothing rendered under budget) must be
+    /** A thin match (real content matched, nothing rendered under budget) must be
      *  visibly distinct from a full "matched" outcome, without a schema-version bump: a new,
      *  purely-additive sibling field, same shape as `urlHadQuery`. */
-    describe("PAR-804: thin marks a match that rendered nothing under budget", () => {
+    describe("thin marks a match that rendered nothing under budget", () => {
       it("is true when explicitly set true", () => {
         const entry = toActivityEntry({ tool: "get_docs", outcome: "matched", timestamp: "2026-09-17T18:00:00.000Z", thin: true });
         expect(entry?.thin).toBe(true);
@@ -592,10 +591,9 @@ describe("activity log (<cacheRoot>/activity.json)", () => {
       });
     });
 
-    /** PAR-796 (review round 2, code-reviewer S4) — a rate-limited refusal and a
-     *  curated-override-declined refusal both log `{outcome: "refused"}` with no other
-     *  distinguishing field before this — `refusedReason` is what tells them apart. */
-    describe("PAR-796 (round 2): refusedReason distinguishes the two refresh refusals sharing outcome=refused", () => {
+    /** A rate-limited refusal and a curated-override-declined refusal both log
+     *  `{outcome: "refused"}` — `refusedReason` is what tells them apart. */
+    describe("refusedReason distinguishes the two refresh refusals sharing outcome=refused", () => {
       it("accepts exactly the two closed values", () => {
         const rateLimited = toActivityEntry({ tool: "refresh", outcome: "refused", timestamp: "2026-09-17T18:00:00.000Z", refusedReason: "rate-limited" });
         expect(rateLimited?.refusedReason).toBe("rate-limited");
@@ -617,9 +615,9 @@ describe("activity log (<cacheRoot>/activity.json)", () => {
       });
     });
 
-    /** PAR-797 — a multi-library `search` call's entry used to record only the query and
-     *  outcome, unlike every other tool call. */
-    describe("PAR-797: libraries names the groups a multi-library search actually returned", () => {
+    /** A multi-library `search` call's entry names the libraries it returned, like every
+     *  other tool call names its library, rather than recording only the query and outcome. */
+    describe("libraries names the groups a multi-library search actually returned", () => {
       it("keeps a bounded array of the raw library names, cleaned the same way library is", () => {
         const entry = toActivityEntry({ tool: "search", outcome: "matched", timestamp: "2026-09-17T18:00:00.000Z", libraries: ["react", "hono"] });
         expect(entry?.libraries).toEqual(["react", "hono"]);
@@ -664,7 +662,7 @@ describe("activity log (<cacheRoot>/activity.json)", () => {
       expect(toActivityEntry({ tool: "get_docs", outcome: "matched", timestamp: "2026-09-17T18:00:00.000Z", fresh: "yes" })?.fresh).toBeUndefined();
     });
 
-    it("every surviving string is cleaned of control/bidi characters (S3)", () => {
+    it("every surviving string is cleaned of control/bidi characters", () => {
       const e = toActivityEntry({
         tool: "search",
         outcome: "matched",
@@ -703,7 +701,7 @@ describe("activity log (<cacheRoot>/activity.json)", () => {
     });
   });
 
-  describe("D-51: bounded — oldest dropped first once the cap is exceeded", () => {
+  describe("bounded — oldest dropped first once the cap is exceeded", () => {
     /** Seeds the file directly (one write, not ACTIVITY_LOG_MAX_ENTRIES real ones) with a
      *  full-length, already-valid entry list, so this test exercises exactly the same
      *  `recordActivity` trim logic a real fill-up would without paying its real cost:
@@ -731,12 +729,11 @@ describe("activity log (<cacheRoot>/activity.json)", () => {
       expect(entries[entries.length - 1].library).toBe("newest");
     });
 
-    /** PAR-790 — this cap used to be enforced ONLY on write: a file already over it (hand-edited,
-     *  or from a pre-cap version) was read back IN FULL, then trimmed only once something wrote
-     *  to it next. `readActivityEntries` now applies the same "oldest dropped first" rule the
-     *  write path already used, so an over-cap file on disk is never handed to a caller whole —
-     *  the read-side proof this test now pins; the write-side trim (already covered by the test
-     *  above) still holds unchanged afterward. */
+    /** The cap is enforced on READ as well as on write: a file already over it (hand-edited,
+     *  or from a pre-cap version) is not read back IN FULL. `readActivityEntries` applies the
+     *  same "oldest dropped first" rule the write path uses, so an over-cap file on disk is never
+     *  handed to a caller whole — the read-side proof this test pins; the write-side trim (already
+     *  covered by the test above) still holds unchanged afterward. */
     it("a file already OVER the cap (hand-edited, or from an older version with no cap) is trimmed to it on READ, oldest dropped first — and stays trimmed after the next write", () => {
       seedFull();
       const over = JSON.parse(readFileSync(join(dir, "activity.json"), "utf8"));
@@ -753,7 +750,7 @@ describe("activity log (<cacheRoot>/activity.json)", () => {
     });
   });
 
-  describe("D-33's own boundary, reused: no document TEXT is representable at all", () => {
+  describe("no document TEXT is representable at all", () => {
     it("ActivityInput has no field a caller could pour document content into — every string field is bounded and hashed, not held whole", () => {
       // Not a runtime assertion (TypeScript already enforces the shape) — this pins the CONTRACT
       // in a test that fails loudly if a future edit ever adds a `text`/`content`/`body` field.
@@ -768,7 +765,7 @@ describe("activity log (<cacheRoot>/activity.json)", () => {
       expect(readActivityLog()).toEqual({ schemaVersion: ACTIVITY_LOG_SCHEMA_VERSION, entries: [{ ...base, timestamp: "2026-09-17T18:00:00.000Z" }] });
     });
 
-    describe("PAR-793: readActivityLog states WHY a read came back empty or partial, mirroring search-index.ts's own readIndex/problem", () => {
+    describe("readActivityLog states WHY a read came back empty or partial, mirroring search-index.ts's own readIndex/problem", () => {
       it("no file yet: no problem key — this is the ordinary first-run state, not an anomaly", () => {
         expect(readActivityLog()).toEqual({ schemaVersion: ACTIVITY_LOG_SCHEMA_VERSION, entries: [] });
         expect(readActivityLog()).not.toHaveProperty("problem");
@@ -819,7 +816,7 @@ describe("activity log (<cacheRoot>/activity.json)", () => {
         }
       });
 
-      it("PAR-1030: a planted activity.json symlink is replaced by a fresh log; the file it points at is never chmod'd or appended to", () => {
+      it("a planted activity.json symlink is replaced by a fresh log; the file it points at is never chmod'd or appended to", () => {
         const victim = join(dir, "victim.txt");
         writeFileSync(victim, "SYNTH-MARKER-123 not a log\n", "utf8");
         chmodSync(victim, 0o644);
@@ -840,7 +837,7 @@ describe("activity log (<cacheRoot>/activity.json)", () => {
         expect(warnings).toEqual([]);
       });
 
-      it("PAR-1030: a directory at activity.json is reported as blocking the log, not as a fresh log on the next write", () => {
+      it("a directory at activity.json is reported as blocking the log, not as a fresh log on the next write", () => {
         mkdirSync(activityLogPath());
         const warnings: string[] = [];
 
@@ -890,7 +887,7 @@ describe("activity log (<cacheRoot>/activity.json)", () => {
       expect(formatActivityLogTable([hostile])).not.toMatch(/[​‮]/);
     });
 
-    it("security-architect B1: clips an oversized timestamp at the render boundary too, even for an entry that bypassed validation — an unclipped one would widen every OTHER row's cell to match it", () => {
+    it("clips an oversized timestamp at the render boundary too, even for an entry that bypassed validation — an unclipped one would widen every OTHER row's cell to match it", () => {
       const hostile: ActivityEntry = {
         tool: "get_docs",
         outcome: "matched",
@@ -904,12 +901,12 @@ describe("activity log (<cacheRoot>/activity.json)", () => {
       expect(formatActivityLogTable([])).toContain("0 entries");
     });
 
-    /** PAR-800 — the timestamp-only clip generalized: `library` (a PADDED column, unlike
+    /** The timestamp clip generalized: `library` (a PADDED column, unlike
      *  `detail`) is bounded exactly the same way `timestamp` already was, not left as a second
-     *  special case the function's own doc comment claims does not exist. Mirrors the B1 test
-     *  above structurally (a hostile row next to a normal one, asserting the table stays small
+     *  special case the function's own doc comment claims does not exist. Mirrors the
+     *  oversized-timestamp test above structurally (a hostile row next to a normal one, asserting the table stays small
      *  and the SECOND row's own cell is not widened to match the first). */
-    it("PAR-800: clips an oversized library at the render boundary too — the timestamp-only fix generalized to every padded column", () => {
+    it("clips an oversized library at the render boundary too — the timestamp-only fix generalized to every padded column", () => {
       const hostile: ActivityEntry = {
         tool: "get_docs",
         library: "a".repeat(50_000),
@@ -920,7 +917,7 @@ describe("activity log (<cacheRoot>/activity.json)", () => {
       expect(table.length).toBeLessThan(1000); // not tens of KB padded to the hostile row's width
     });
 
-    /** PAR-790/PAR-800 — `Math.max(...rows.map(...))` throws `RangeError: Maximum call stack
+    /** `Math.max(...rows.map(...))` throws `RangeError: Maximum call stack
      *  size exceeded` once the argument list V8 must build is large enough (MEASURED on this
      *  Node build: `Math.max(...new Array(100_000))` is fine, `Math.max(...new Array(131_072))`
      *  throws — the exact threshold is a V8 implementation detail, not something to pin
@@ -929,7 +926,7 @@ describe("activity log (<cacheRoot>/activity.json)", () => {
      *  never padded) is deliberately excluded from the clip and can stay unique per row without
      *  defeating the point of this test (the crash comes from the SPREAD argument count, not
      *  from long strings). */
-    it("PAR-790/PAR-800: formats far more rows than V8's Math.max(...spread) argument ceiling without a RangeError", () => {
+    it("formats far more rows than V8's Math.max(...spread) argument ceiling without a RangeError", () => {
       const entries: ActivityEntry[] = Array.from({ length: 150_000 }, (_, i) => ({
         tool: "get_docs",
         library: `lib-${i}`,

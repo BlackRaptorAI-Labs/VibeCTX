@@ -5,22 +5,22 @@ import { join } from "node:path";
 import { newerSchemaVersion, isRegularFile, writeAtomic, tempPathFor, MAX_SCHEMA_PROBE_BYTES } from "../src/atomic-store.js";
 
 /**
- * PAR-805 — `newerSchemaVersion` is shared by every store in the cache directory that carries a
+ * `newerSchemaVersion` is shared by every store in the cache directory that carries a
  * schema version (`resolved-store.ts`, `search-index.ts`, `project-store.ts`,
  * `doctor-store.ts`, `activity-log.ts` — `cache.ts`'s own `touchCache` does NOT call this
  * function at all, since a TTL revalidation never changes a record's schema; do not add it back
- * to this list), and before this item it called a bare `readFileSync(path, "utf8")` with no
- * `lstat` guard at all — a symlink planted at any of those files' paths was followed and its
- * target's bytes parsed as if they were that store's own schema-versioned file. `isRegularFile`
+ * to this list). Without an `lstat` guard, a bare `readFileSync(path, "utf8")` would follow a
+ * symlink planted at any of those files' paths and parse its target's bytes as if they were
+ * that store's own schema-versioned file. `isRegularFile`
  * (this file, already used by `sweepTempFiles` for the identical reason) is reused here rather
  * than re-implemented, and exported so `activity-log.ts`'s `readActivityEntries` can apply the
  * same guard to its own read (`test/activity-log.test.ts` covers that call site).
  *
- * SCOPE NOTE (code-reviewer, PAR-805 review round): this guard closes only the SCHEMA-VERSION
+ * SCOPE NOTE: this guard covers only the SCHEMA-VERSION
  * PROBE for the five callers above — each store's own DATA read (`readResolvedEntries`,
- * `readDoctorVerdicts`, `readProjectRecord`, and `search-index.ts`'s `readIndex`) is still
- * unguarded and is PAR-859's scope, not this item's (see `atomic-store.ts`'s own comment on
- * `newerSchemaVersion` for the full account). `readActivityEntries` is the one exception — it
+ * `readDoctorVerdicts`, `readProjectRecord`, and `search-index.ts`'s `readIndex`) carries its
+ * own separate leaf check (see `atomic-store.ts`'s own comment on
+ * `newerSchemaVersion` and each reader's own comment). `readActivityEntries`, likewise,
  * calls `isRegularFile` directly on its own data read, not through this function.
  */
 
@@ -48,13 +48,13 @@ describe("isRegularFile", () => {
 });
 
 describe("newerSchemaVersion", () => {
-  it("PAR-863: the default schema probe refuses a planted file above its size ceiling", () => {
+  it("the default schema probe refuses a planted file above its size ceiling", () => {
     const path = join(dir, "store.json");
     writeFileSync(path, JSON.stringify({ schemaVersion: 5, padding: "x".repeat(MAX_SCHEMA_PROBE_BYTES) }), "utf8");
     expect(newerSchemaVersion(path, 1)).toBeUndefined();
   });
 
-  it("PAR-863: refuses an oversized schema probe before parsing it, while accepting the boundary", () => {
+  it("refuses an oversized schema probe before parsing it, while accepting the boundary", () => {
     const path = join(dir, "store.json");
     const body = JSON.stringify({ schemaVersion: 5, padding: "x".repeat(40) });
     writeFileSync(path, body, "utf8");
@@ -82,7 +82,7 @@ describe("newerSchemaVersion", () => {
   });
 
   /**
-   * PAR-805 (mutation target: newerSchemaVersion's isRegularFile guard) — a symlink planted at
+   * Mutation target: newerSchemaVersion's isRegularFile guard — a symlink planted at
    * `path`, pointing at a sibling file that WOULD report a newer schemaVersion if read, must
    * still report `undefined`: refused the same way a missing file already is, never followed.
    */
@@ -114,7 +114,7 @@ describe("newerSchemaVersion", () => {
   });
 });
 
-describe("PAR-862 — writeAtomic defaults opts.mode to 0o600", () => {
+describe("writeAtomic defaults opts.mode to 0o600", () => {
   it("an explicit mode is honoured; omitting it now defaults to owner-only rather than the platform default", () => {
     const withMode = join(dir, "with-mode.json");
     writeAtomic(withMode, "{}", { mode: 0o640 });
@@ -125,7 +125,7 @@ describe("PAR-862 — writeAtomic defaults opts.mode to 0o600", () => {
   });
 });
 
-describe('PAR-860 — writeAtomic refuses to write through a symlink planted at the exact predictable temp path (flag: "wx")', () => {
+describe('writeAtomic refuses to write through a symlink planted at the exact predictable temp path (flag: "wx")', () => {
   /**
    * `tempPathFor`'s own name is `${path}.${pid}.${Date.now()}.tmp` — predictable to within a
    * process id (fixed for this test process) and a millisecond, which `Date.now` is pinned to

@@ -17,7 +17,7 @@ function childProbe(connector: string, forbidden: boolean) {
     import http from 'node:http';
     import dns from 'node:dns';
     import { expect, it, vi } from 'vitest';
-    it('PAR-1038 socket admission probe', async () => {
+    it('socket admission probe', async () => {
       const hits = [];
       const server = http.createServer((req, res) => {
         hits.push(req.url);
@@ -41,7 +41,7 @@ function childProbe(connector: string, forbidden: boolean) {
     import net, { connect as namedConnect, createConnection } from 'node:net';
     import http from 'node:http';
     import { expect, it } from 'vitest';
-    it('PAR-1038 socket admission probe', async () => {
+    it('socket admission probe', async () => {
       let hits = 0;
       const server = net.createServer(socket => { hits++; socket.end('ok'); });
       await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
@@ -80,18 +80,18 @@ it.each([
   ["fetch automatic redirect", "redirect"],
   ["net.connect with undefined path", "net.connect({ ...options, path: undefined })"],
   ["Socket.connect with undefined path", "new net.Socket().connect({ ...options, path: undefined })"],
-])("PAR-1038: %s cannot bypass socket admission or its blocked-attempt counter", (_label, connector) => {
+])("%s cannot bypass socket admission or its blocked-attempt counter", (_label, connector) => {
   const result = childProbe(connector, true);
   const output = `${result.stdout}${result.stderr}`;
   expect(result.error).toBeUndefined();
   expect(result.status).toBe(1);
-  expect(output).toContain("PAR-1038 socket admission probe");
+  expect(output).toContain("socket admission probe");
   expect(output).toMatch(/Tests\s+1 passed/);
   expect(output).toContain("network guard blocked attempt count:");
   expect(output).toContain("socket-fixture.invalid");
   expect(output).toMatch(/expected 1 to be \+?0/);
 });
-it("PAR-1038: normalized loopback socket arguments still reach a real listener", () => {
+it("normalized loopback socket arguments still reach a real listener", () => {
   const result = childProbe("createConnection(options)", false);
   expect(result.error).toBeUndefined();
   expect(result.status, `${result.stdout}${result.stderr}`).toBe(0);

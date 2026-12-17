@@ -31,21 +31,22 @@ import {
   type IndexedDocument,
 } from "./search-index.js";
 import { MAX_NAME_LENGTH } from "./package-names.js";
+import { readLocalLibrary, localCitationText, type LocalCitation, type LocalSnapshot } from "./local-sources.js";
 
 /**
- * PAR-659 — `search(query)`: one BM25 query across EVERY cached document, grouped by library.
+ * `search(query)`: one BM25 query across EVERY cached document, grouped by library.
  *
- * The problem it solves (Linear PAR-659): an agent that does not know which library owns a
+ * The problem it solves: an agent that does not know which library owns a
  * concept — "how do I stream a response to the client" could be Next.js, the AI SDK or Hono —
  * has to guess a library name before it can ask. `get_docs` needs the name; `search` finds it.
  *
- * D-35 — the semantics, in full:
+ * The semantics, in full:
  *   - CACHE-ONLY, ALWAYS. No fetch, no resolution, no config change on this path, ever. A
  *     library with nothing in the cache is not searched; the response says so and points at
  *     `vibectx warm` / `get_docs`. (A test asserts it with a fetch spy: zero calls.)
  *   - The corpus is every section of every searched document, so IDF is GLOBAL — that is what
  *     lets a rare term pick the right library out of thirty rather than the wordiest one.
- *   - Ranking, field weighting and rendering are PAR-658's, unchanged and unforked: the same
+ *   - Ranking, field weighting and rendering are `get_docs`'s, unchanged and unforked: the same
  *     tokenizer, the same BM25 (k1 1.2, b 0.75), the same heading×3 weighting, the same
  *     `renderSection`. A section scored from the on-disk posting list gets the identical
  *     number it would get from `rankSplitSections`.
@@ -57,7 +58,7 @@ import { MAX_NAME_LENGTH } from "./package-names.js";
  *     copy is past TTL, and the response ends with "n of m libraries searched" plus the warm
  *     suggestion when fewer than all are cached.
  *
- * D-33 — nothing here trusts the index. Each document is read from the cache and hashed; the
+ * Nothing here trusts the index. Each document is read from the cache and hashed; the
  * posting list is used only when the hash and the URL both match, and every rendered character
  * is sliced out of the cached document at render time, never out of the index (which holds no
  * text at all — see search-index.ts). A mismatched, missing or corrupt index costs time, never
@@ -73,12 +74,12 @@ import { MAX_NAME_LENGTH } from "./package-names.js";
  * NAME — `maxTokens` sits between `query` and `groups`, and `requested` between `configured`
  * and `searched`, precisely because a reader that cares about position was never supported.
  *
- * Version 1 is the first SHIPPED shape, and that is why it is still 1 after this round. Two
- * things happened to the shape in the branch that introduced `search` (PAR-659): `configured`
- * changed from the post-filter scope to the registry's size (N1), and `maxTokens` / `requested`
- * were added mid-object. A meaning change is exactly what a version bump is for — but `search`
- * and its `--json` had not been released when it happened (0.1.3 shipped without the tool), so
- * there was no consumer of version 1 to protect and nothing to distinguish a "version 1" from.
+ * Version 1 is the first SHIPPED shape, and that is why it is still 1. Two things happened to
+ * the shape before `search` was first released: `configured` changed from the post-filter scope
+ * to the registry's size, and `maxTokens` / `requested` were added mid-object. A meaning change
+ * is exactly what a version bump is for — but `search` and its `--json` had not been released
+ * when it happened, so there was no consumer of version 1 to protect and nothing to
+ * distinguish a "version 1" from.
  * Bumping to 2 would have named a version nobody could ever have read, and left the first
  * released shape called 2 for no reason a reader could reconstruct. Recorded here rather than
  * left to be inferred: the NEXT change to `configured`'s meaning is a bump, unconditionally.
@@ -90,7 +91,7 @@ export const SEARCH_SCHEMA_VERSION = 1;
 export const DEFAULT_SEARCH_BUDGET_TOKENS = 4000;
 
 /**
- * D-41 — the longest query this path will look at. Everything downstream is linear in the
+ * The longest query this path will look at. Everything downstream is linear in the
  * query's length, but "linear" is not "bounded": a 200,000-term query builds a 200,000-entry
  * term index and a 200,000-wide `tf` vector PER SECTION, which is quadratic in practice and
  * MEASURED to exhaust a 2 GB heap — and an out-of-memory in the MCP server kills every tool,
@@ -104,16 +105,15 @@ export const DEFAULT_SEARCH_BUDGET_TOKENS = 4000;
 export const MAX_QUERY_CHARS = 1000;
 
 /**
- * A2 (PAR-715) — the largest `maxTokens` either tool or the CLI will accept.
- * `get_docs`'s `maxTokens` was unbounded (`z.number().optional()`): `maxTokens: 1e9` makes
- * `budget * 4 = 4e9`, so `doc.content.slice(0, 4e9)` returns the entire cached document into
- * the model's context regardless of size. `search`'s was `.int().positive()` — bounded below
- * zero but not above, so `1e9` was accepted there too. Same defect class D-39 closed in
- * `search`'s rendering, still open in both tools' input validation.
+ * The largest `maxTokens` either tool or the CLI will accept.
+ * Without it, `maxTokens: 1e9` makes `budget * 4 = 4e9`, so `doc.content.slice(0, 4e9)` would
+ * return the entire cached document into the model's context regardless of size, and a
+ * `.int().positive()` schema bounds the value below but not above. The same unbounded-budget
+ * risk `search`'s rendering guards against, applied to both tools' input validation.
  *
  * Enforced at the tool and function boundaries: the `get_docs` schema, the `search` schema, and the
  * CLI's `--max-tokens` parse. Direct getDocsToolText, getDocsDetailed and runSearch calls also enforce the ceiling
- * before cache reads, resolution or network work (PAR-1042, decided by Tom).
+ * before cache reads, resolution or network work (decided by Tom).
  *
  * 200,000 is ASSUMED, not measured against a specific failure the way MAX_QUERY_CHARS is:
  * `200_000 * 4 = 800,000` characters is still a large fraction of most cached documents
@@ -131,26 +131,26 @@ export { MAX_TOKENS_BUDGET } from "./limits.js";
  */
 export const MAX_RENDERED_LIBRARIES = 8;
 
-/** Longest library name rendered into the response (D-30/D-36: every attacker-influenced string
- *  that reaches the output is cleaned and clipped). Bounded by npm's 214. ASSUMED. (The URL's
- *  own bound moved to `retrieval.ts`'s `MAX_STAMP_URL_CHARS` — A17/PAR-726, security-architect
- *  round 1 S-1 — since `sourceStampLine` now owns cleaning/clipping `url` for every caller.) */
+/** Longest library name rendered into the response (every attacker-influenced string that
+ *  reaches the output is cleaned and clipped). Bounded by npm's 214. ASSUMED. (The URL's own
+ *  bound is `retrieval.ts`'s `MAX_STAMP_URL_CHARS`, since `sourceStampLine` owns
+ *  cleaning/clipping `url` for every caller.) */
 const MAX_LIBRARY_CHARS = MAX_NAME_LENGTH;
 /** Libraries named individually in the "not cached" line before it switches to a count. ASSUMED. */
 const MAX_NAMED_UNCACHED = 8;
 /** Longest heading, and longest single ancestor heading, carried on a returned section.
  *  Matches `retrieval.ts`'s MAX_PATH_CHARS, which is what the RENDERED path is clipped to
- *  (S1: the outcome must obey the same rule the rendered text does, because `--json` hands the
+ *  (the outcome must obey the same rule the rendered text does, because `--json` hands the
  *  outcome to the agent directly). ASSUMED. */
 const MAX_HEADING_CHARS = 200;
 /** Longest note carried into the footer. Notes quote file paths and parser positions. ASSUMED. */
 const MAX_NOTE_CHARS = 300;
-/** D-43 — the shortest section excerpt this tool will call an answer: roughly ten tokens.
- *  The ONE section D-35 guarantees is never clipped below it, even when the whole budget is
+/** The shortest section excerpt this tool will call an answer: roughly ten tokens.
+ *  The ONE guaranteed section is never clipped below it, even when the whole budget is
  *  smaller than that — a header over an empty body is an accounting entry, not a search result.
- *  PAR-916's 107-character boundary means the older 120-character floor would make a 90-token
+ *  With a 107-character retrieved-text boundary, a 120-character floor would make a 90-token
  *  response drop truthful accounting even when a useful excerpt and its full boundary fit.
- *  D-43 ranks clipping body text before sacrificing that accounting. ASSUMED. */
+ *  Clipping body text ranks before sacrificing that accounting. ASSUMED. */
 const MIN_SECTION_BODY_CHARS = 40;
 
 /** How `formatSearchResults` joins what it renders. Named because `selectAcrossLibraries`
@@ -163,25 +163,27 @@ const DEFAULT_TTL_HOURS = 168;
 /** One section returned for a library. `body` is sliced out of the CACHED DOCUMENT at render
  *  time — never out of the index. */
 export interface SearchSection extends SplitSection {
+  local?: LocalCitation;
   score: number;
   /** Position in `splitSections(cached document)`, which is what makes the body retrievable. */
   sectionIndex: number;
 }
 
 export interface SearchGroup {
+  local?: { commit: string | null; revision: string };
   library: string;
   /** The cached URL that was searched — REDACTED (query, fragment, userinfo stripped) by the
-   *  time this reaches a caller (PAR-815, Phase 4): this is a structured, machine-consumed
+   *  time this reaches a caller: this is a structured, machine-consumed
    *  field (`--json`), the same design call `doctor --json`'s `LibraryReport.url` makes and for
    *  the same reason — the field's purpose (which host/path was searched) survives redaction
    *  fully; only a secret would be lost. Internally, `runSearchCore` uses the RAW candidate
    *  (from `primaryCached`) for the actual cache read; this field is redacted only once, at the
    *  very end, after every internal use of the raw value is done. */
   url: string;
-  /** PAR-812/PAR-815 (Phase 4) — the URL this document was ACTUALLY served from, when a
+  /** The URL this document was ACTUALLY served from, when a
    *  redirect moved it away from `url` (mirrors `GetDocsOutcome.source.finalUrl` /
-   *  `StampFacts.redirectedFrom`, PAR-776/D-74), read from the cache meta `readCache` already
-   *  returns on every cache hit — no live fetch needed (`search` never fetches, D-35). Absent
+   *  `StampFacts.redirectedFrom`), read from the cache meta `readCache` already
+   *  returns on every cache hit — no live fetch needed (`search` never fetches). Absent
    *  when there was no redirect. Redacted the same way `url` is. */
   finalUrl?: string;
   /** Present when this cache-only result came from a version-specific document. */
@@ -191,7 +193,7 @@ export interface SearchGroup {
   /** Cache meta's `fetchedAt` for that document. */
   fetchedAt: string;
   /** True for a default-registry or config-file entry; false for one `resolve_library`
-   *  synthesized this session (A17/PAR-726 — same reading of `entry.resolved` get-docs.ts's
+   *  synthesized this session (same reading of `entry.resolved` get-docs.ts's
    *  `isCurated` uses). */
   curated: boolean;
   /** Best section score in this library — what libraries are ordered by. */
@@ -204,18 +206,38 @@ export interface SearchGroup {
   note?: string;
 }
 
+// Validation closures stay process-local: JSON search results must contain only data.
+const localSnapshotValidators = new WeakMap<SearchOutcome, Map<string, () => void>>();
+
+/** Discard a local result if its checkout changed while ranking or rendering it. */
+function validateLocalSearchResults(outcome: SearchOutcome): boolean {
+  let changed = false;
+  for (const [library, validate] of localSnapshotValidators.get(outcome) ?? []) {
+    try { validate(); }
+    catch {
+      const hadGroup = outcome.groups.some((group) => group.library === library);
+      outcome.groups = outcome.groups.filter((group) => group.library !== library);
+      if (hadGroup) outcome.matchedLibraries = Math.max(0, outcome.matchedLibraries - 1);
+      outcome.notes.push(`Local source ${clipText(library, MAX_LIBRARY_CHARS)} changed during search; no stale copy was returned. Run search again.`);
+      localSnapshotValidators.get(outcome)!.delete(library);
+      changed = true;
+    }
+  }
+  return changed;
+}
+
 export interface SearchOutcome {
   schemaVersion: typeof SEARCH_SCHEMA_VERSION;
   generatedAt: string;
   query: string;
   /** The budget this outcome was built under — `maxTokens`, defaulted. Carried because the
    *  budget is what bounds the rendering, and `formatSearchResults` must divide it exactly as
-   *  `runSearch` did (D-39). */
+   *  `runSearch` did. */
   maxTokens: number;
   /** Groups with at least one returned section, best library first. */
   groups: SearchGroup[];
-  /** Libraries the REGISTRY holds — always, filter or no filter. N1: a filtered search that
-   *  reported "1 of 1 configured" told the reader nothing about the other twenty-nine. */
+  /** Libraries the REGISTRY holds — always, filter or no filter. A filtered search that
+   *  reported "1 of 1 configured" would tell the reader nothing about the other twenty-nine. */
   configured: number;
   /** Of those, the ones in scope for this call: all of them, or the `libraries` filter's. */
   requested: number;
@@ -228,7 +250,7 @@ export interface SearchOutcome {
    *  `groups.length` can be smaller (a small budget, or MAX_RENDERED_LIBRARIES), and reporting
    *  the rendered count as the matched count would understate what the cache actually holds.
    *
-   *  K1, stated exactly: for the libraries whose document was validated to render (at most
+   *  Stated exactly: for the libraries whose document was validated to render (at most
    *  MAX_RENDERED_LIBRARIES), this counts only sections the DOCUMENT has, so a planted index
    *  claiming sections that do not exist cannot inflate it. For libraries past that cap the
    *  count is the index's, unverified — checking it would mean splitting every cached document
@@ -238,11 +260,10 @@ export interface SearchOutcome {
   unknown: string[];
   /** Names of in-scope libraries with nothing in the cache, registry order. */
   uncached: string[];
-  /** PAR-845 — of the SEARCHED (cached) libraries, the ones whose primary document is an index
+  /** Of the SEARCHED (cached) libraries, the ones whose primary document is an index
    *  of links (`looksLikeIndex`) rather than the documentation itself. `search` only ever
    *  indexes a library's PRIMARY document — pages `get_docs` reaches by following an index's own
-   *  links are never added to the search index (see this file's own module comment and
-   *  docs/decisions.md) — so for a library named here, `search` is searching a table of contents
+   *  links are never added to the search index (see this file's own module comment) — so for a library named here, `search` is searching a table of contents
    *  while `get_docs` on the same library searches the real pages behind it. Named so a reader
    *  (and `formatSearchResults`'s own zero-match wording) can see the asymmetry rather than
    *  silently treating the two tools as interchangeable over the identical corpus. */
@@ -258,13 +279,15 @@ export interface SearchOutcome {
 }
 
 export interface SearchOptions {
+  /** Local sources only: restrict to Status: Current. */
+  currentOnly?: boolean;
   query: string;
   /** Approximate response budget in tokens (default DEFAULT_SEARCH_BUDGET_TOKENS). */
   maxTokens?: number;
   /** Restrict to these libraries, by canonical name or alias. */
   libraries?: string[];
   /**
-   * D-41 — the caller ALREADY clipped this query to MAX_QUERY_CHARS and wants it accounted for
+   * The caller ALREADY clipped this query to MAX_QUERY_CHARS and wants it accounted for
    * here. The CLI clips at parse time (a shell can paste a megabyte, and the person at the
    * terminal is told on stderr straight away), which means `runSearch` receives a query that is
    * exactly at the bound and cannot tell it apart from one that was typed that long. A `--json`
@@ -322,11 +345,12 @@ function weightedFromPostings(doc: IndexedDocument, terms: string[]): Weighted[]
 
 /** One library's contribution to the corpus, before scoring. `url`/`finalUrl` stay RAW here —
  *  this is the internal, pre-render shape; redaction happens once, at the end of
- *  `runSearchCore`, when `SearchGroup`s are built for the caller (PAR-815). */
+ *  `runSearchCore`, when `SearchGroup`s are built for the caller. */
 interface Candidate {
+  local?: LocalSnapshot;
   entry: LibraryEntry;
   url: string;
-  /** PAR-812 — from `hit.meta.finalUrl` (`readCache`'s own return, PAR-776/D-74); present only
+  /** From `hit.meta.finalUrl` (`readCache`'s own return); present only
    *  when it differs from `url`. */
   finalUrl?: string;
   version?: string;
@@ -357,28 +381,28 @@ function corpusIdfs(candidates: Candidate[], termCount: number): { idfs: number[
 }
 
 /**
- * D-35's budget rule, made concrete: sections are taken ROUND-ROBIN across libraries — the
+ * The budget rule, made concrete: sections are taken ROUND-ROBIN across libraries — the
  * best library's best section first (so "at least one section from the best-scoring library"
  * holds by construction), then the second library's best, and so on, wrapping until the budget
  * is spent. Depth-first would let one verbose library eat the whole response, which is exactly
  * the failure `search` exists to avoid: the question is *which library*, so breadth is the
  * answer's substance, not a nicety.
  *
- * D-39 — THE BUDGET IS PRICED ON WHAT IS ACTUALLY RETURNED. Every section reaching this
+ * THE BUDGET IS PRICED ON WHAT IS ACTUALLY RETURNED. Every section reaching this
  * function already carries its real heading path and its real body, because they were attached
  * from the cached document BEFORE anything was priced. The earlier order — select, then fetch
  * bodies — priced empty strings: MEASURED, the rendered response ran 9.9× the default budget,
- * 97× at `maxTokens: 200` and 322× on the schema gate's fixture. A budget computed from
+ * 97× at `maxTokens: 200` and 322× on one test fixture. A budget computed from
  * placeholders is not a budget, it is a decoration.
  *
  * What each section costs is exactly what `formatSearchResults` will emit for it: the rendered
  * block, plus its group's header the first time that group is opened, plus the separator that
  * joins it to what came before. Nothing is estimated.
  *
- * The first section is taken whatever it costs, because D-35 requires at least one section
+ * The first section is taken whatever it costs, because `search` promises at least one section
  * from the best-scoring library; its body was already clipped to the budget, and
- * `formatSearchResults` clips the assembled text as well. That is the same order D-29 settled
- * for snippets: when the budget cannot hold even one block, THE CAP WINS.
+ * `formatSearchResults` clips the assembled text as well. That is the same order snippets
+ * follow: when the budget cannot hold even one block, THE CAP WINS.
  */
 function selectAcrossLibraries(groups: SearchGroup[], budget: number): SearchGroup[] {
   const taken = groups.map(() => [] as SearchSection[]);
@@ -405,22 +429,22 @@ function selectAcrossLibraries(groups: SearchGroup[], budget: number): SearchGro
   return groups.map((g, i) => ({ ...g, sections: taken[i]! })).filter((g) => g.sections.length > 0);
 }
 
-/** The lines that open a library's block: its name, then the standing stamp A17/PAR-726
- *  requires on EVERY group (not just a stale one) — source, fetched-at, fresh-or-stale,
+/** The lines that open a library's block: its name, then the standing stamp required on
+ *  EVERY group (not just a stale one) — source, fetched-at, fresh-or-stale,
  *  curated-or-resolved, in the one wording `sourceStampLine` shares with `get_docs` — then an
  *  actionable staleness note when the cached copy is past TTL (the stamp already SAYS stale;
  *  this is the "and here's what to do about it" line, kept separately for that reason). `url`
- *  is cleaned and clipped INSIDE `sourceStampLine` itself (security-architect, A17 round 1,
- *  S-1) — this file no longer clips its own copy first, so there is exactly one place, not two
- *  that have to agree. */
+ *  is cleaned and clipped INSIDE `sourceStampLine` itself — this file does not clip its own copy
+ *  first, so there is exactly one place, not two that have to agree. */
 function groupHeader(group: SearchGroup): string {
+  if (group.local) return `# Local documentation\nSource: local checkout · commit: ${group.local.commit ?? "none (unversioned)"}\n\n`
+    + fitRetrievedText(`Library: ${clipText(group.library, MAX_LIBRARY_CHARS)}`, Number.MAX_SAFE_INTEGER) + "\n\n";
   const lines = [
     `# ${clipText(group.library, MAX_LIBRARY_CHARS)}`,
-    // PAR-812 (Phase 4) — `finalUrl`/`redirectedFrom` threaded through the same way
-    // `get-docs.ts` already does, closing the wording-drift PAR-726/A17's shared
-    // `sourceStampLine` was built to prevent: before this, `search` always reported the
+    // `finalUrl`/`redirectedFrom` threaded through the same way `get-docs.ts` does, so the
+    // shared `sourceStampLine` wording cannot drift: without it, `search` would report the
     // CANDIDATE url with no `(redirected from …)` annotation for the SAME cached document
-    // `get_docs` would report as redirected. `search` never fetches (D-35), but the redirect
+    // `get_docs` would report as redirected. `search` never fetches, but the redirect
     // fact is already persisted in the cache meta `readCache` returns on every hit, so it does
     // not need a live fetch to state it.
     sourceStampLine({
@@ -441,15 +465,15 @@ function groupHeader(group: SearchGroup): string {
   return `${lines.join("\n")}\n\n`;
 }
 
-/** PAR-916 — search renders the same retrieved section body as get_docs, so it reuses the
- * PAR-850 label-and-fence boundary rather than inventing a second escaping scheme. */
-function renderSearchSection(section: SplitSection): string {
-  return fitRetrievedText(renderSection(section), Number.MAX_SAFE_INTEGER);
+/** Search renders the same retrieved section body as get_docs, so it reuses the
+ * label-and-fence boundary rather than inventing a second escaping scheme. */
+function renderSearchSection(section: SplitSection & { local?: LocalCitation }): string {
+  return (section.local ? localCitationText(section.local) + "\n\n" : "") + fitRetrievedText(renderSection(section), Number.MAX_SAFE_INTEGER);
 }
 
 /** The one line that names the libraries the index has no room for — written when they are
- *  shed (D-40) and again, unchanged, on every later search that tokenizes them instead (D-42).
- *  Names are cleaned and clipped, and the list itself is bounded (D-30/D-36). */
+ *  shed and again, unchanged, on every later search that tokenizes them instead.
+ *  Names are cleaned and clipped, and the list itself is bounded. */
 function notIndexedNote(shed: string[]): string {
   const named = shed
     .slice(0, MAX_NAMED_UNCACHED)
@@ -465,7 +489,7 @@ function notIndexedNote(shed: string[]): string {
 /**
  * Run one cross-library search. Never throws: a library whose cache entry cannot be read is
  * skipped, an unreadable index is a note, an unwritable one is a note. Never touches the
- * network (D-35) and never mutates the registry.
+ * network and never mutates the registry.
  */
 function runSearchCore(registry: Registry, opts: SearchOptions): SearchOutcome {
   const now = (opts.now ?? (() => new Date()))();
@@ -485,7 +509,7 @@ function runSearchCore(registry: Registry, opts: SearchOptions): SearchOutcome {
     scope = scope.filter((e) => chosen.has(e.name));
   }
 
-  // D-41: bound the query before anything is built out of it. A clip, not an error — the
+  // Bound the query before anything is built out of it. A clip, not an error — the
   // first 1000 characters of a pasted essay are still a searchable question.
   const query = opts.query.length > MAX_QUERY_CHARS ? opts.query.slice(0, MAX_QUERY_CHARS) : opts.query;
   if (query.length < opts.query.length || opts.queryClipped) {
@@ -498,7 +522,7 @@ function runSearchCore(registry: Registry, opts: SearchOptions): SearchOutcome {
     query: clipText(query, 200),
     maxTokens: opts.maxTokens ?? DEFAULT_SEARCH_BUDGET_TOKENS,
     groups: [],
-    // N1: `configured` is the REGISTRY's size, whether or not a filter narrowed this call.
+    // `configured` is the REGISTRY's size, whether or not a filter narrowed this call.
     // "Searched 1 of 1 configured library" after naming two libraries was true of the filter
     // and false of the reader's question. That is a CHANGE OF MEANING against the first cut of
     // this key, which is what `SEARCH_SCHEMA_VERSION` exists to signal — it stayed 1 only
@@ -517,6 +541,8 @@ function runSearchCore(registry: Registry, opts: SearchOptions): SearchOutcome {
     indexWritten: false,
     notes,
   };
+  const validators = new Map<string, () => void>();
+  localSnapshotValidators.set(base, validators);
 
   const { terms, index: termIndex } = queryIndex(query);
   if (terms.length === 0) {
@@ -531,30 +557,46 @@ function runSearchCore(registry: Registry, opts: SearchOptions): SearchOutcome {
   const uncached: string[] = [];
   const indexOnlyLibraries: string[] = [];
   const rebuilt = new Map<string, IndexedDocument>();
-  /** D-42: libraries a previous call in this process already shed — not rebuilt here, but named. */
+  /** Libraries a previous call in this process already shed — not rebuilt here, but named. */
   const shedAgain: string[] = [];
   let lazyBudget = MAX_LAZY_INDEX_DOCS;
   let deferred = 0;
 
   for (const entry of scope) {
+    if (entry.type === "local") {
+      try {
+        const local = readLocalLibrary(entry, opts.currentOnly);
+        validators.set(entry.name, () => local.validate());
+        candidates.push({ entry, local, url: "local", hash: local.revision, fetchedAt: now.toISOString(), stale: false,
+          weighted: weighSections(local.sections, termIndex) });
+        base.tokenized++;
+        // Scan notes contain checkout-authored filenames. Keep the plain accounting
+        // footer server-authored; get_docs/list_documents fence the detailed notes.
+        if (local.notes.length) notes.push(`${local.notes.length} local indexing notes; use get_docs or list_documents for details.`);
+      } catch {
+        notes.push(`Local source ${clipText(entry.name, 200)} unavailable or changed during indexing; no stale copy was searched.`);
+        uncached.push(entry.name);
+      }
+      continue;
+    }
     const cached = primaryCached(entry);
     if (!cached) {
       uncached.push(entry.name);
       continue;
     }
     const { url, hit, version } = cached;
-    // PAR-845 — computed here, once, from the SAME content this loop is about to tokenize/index
+    // Computed here, once, from the SAME content this loop is about to tokenize/index
     // (never a second read): `search` is about to index only this document, so this is the exact
     // point to note when that document is itself just a link list.
     if (hit.verifiedIndexOnly ?? looksLikeIndex(hit.content)) indexOnlyLibraries.push(entry.name);
-    // PAR-812 — from the cache meta `readCache` already returned (PAR-776/D-74); present only
+    // From the cache meta `readCache` already returned; present only
     // when it differs from `url`, matching `get-docs.ts`'s own `source.finalUrl` convention.
     const finalUrl = hit.meta.finalUrl !== undefined && hit.meta.finalUrl !== url ? hit.meta.finalUrl : undefined;
     const stored = loaded.libraries.get(entry.name);
     const hash = hit.verifiedContentHash?.slice(0, 16) ?? documentHash(hit.content);
-    // D-33: the posting list is used ONLY when it describes exactly this text at exactly this
+    // The posting list is used ONLY when it describes exactly this text at exactly this
     // URL. Anything else — refreshed behind the index's back, hand-edited, planted — is ignored.
-    // PAR-806 (Phase 4): `stored.url` is REDACTED on disk (`indexDocument`'s own comment) — the
+    // `stored.url` is REDACTED on disk (`indexDocument`'s own comment) — the
     // comparison redacts the live candidate the same way rather than comparing raw-to-redacted,
     // so both sides are still comparing the identical derived value (see `IndexedDocument.url`'s
     // own comment for exactly what this narrows and why that is judged acceptable here).
@@ -570,7 +612,7 @@ function runSearchCore(registry: Registry, opts: SearchOptions): SearchOutcome {
     lazyBudget -= 1;
     base.tokenized += 1;
     const sections = splitSections(hit.content);
-    // D-42: a posting list `writeIndex` already shed for this exact text is one it would shed
+    // A posting list `writeIndex` already shed for this exact text is one it would shed
     // again — building it would cost a full tokenization and then rewrite the whole file for no
     // change. It is not built, so `rebuilt` stays empty and nothing is written; the library is
     // searched exactly as the too-large case is, and named in the notes below just the same.
@@ -580,7 +622,7 @@ function runSearchCore(registry: Registry, opts: SearchOptions): SearchOutcome {
       rebuilt.set(entry.name, built);
       candidates.push({ entry, url, finalUrl, version, hash, fetchedAt: hit.meta.fetchedAt, stale: hit.stale, weighted: weightedFromPostings(built, terms) });
     } else {
-      // D-36: too large (or too varied) to index, or D-42: shed to keep the file readable.
+      // Too large (or too varied) to index, or shed to keep the file readable.
       // Searched anyway, by direct tokenization, and the response says so for that library so
       // nobody reads the slower answer as a cheaper one.
       if (shedAlready) shedAgain.push(entry.name);
@@ -610,18 +652,18 @@ function runSearchCore(registry: Registry, opts: SearchOptions): SearchOutcome {
     );
   }
 
-  // D-33: whatever had to be rebuilt is written back best effort. A write failure is a note on
-  // the response, never a failed search — the next call simply rebuilds it again (D-13).
+  // Whatever had to be rebuilt is written back best effort. A write failure is a note on
+  // the response, never a failed search — the next call simply rebuilds it again.
   if (rebuilt.size > 0) {
     const merged = new Map(loaded.libraries);
     for (const [name, doc] of rebuilt) merged.set(name, doc);
-    // D-40: the file would have been bigger than the one `readIndex` accepts, so the biggest
+    // The file would have been bigger than the one `readIndex` accepts, so the biggest
     // entries were left out rather than written into a file nothing could ever read again.
     // The reader is told, because "this library is slower every time" is not a detail.
     base.indexWritten = writeIndex(merged, opts.warn, (shed) => notes.push(notIndexedNote(shed)));
     if (!base.indexWritten) notes.push("search index not updated; this search was answered by tokenizing the documents");
   }
-  // D-42: the ones shed on an EARLIER call are named by exactly the same line. Nothing was
+  // The ones shed on an EARLIER call are named by exactly the same line. Nothing was
   // rebuilt or rewritten for them this time, and that is the point — but a library that is
   // tokenized on every search must say so on every search, not only on the search that shed it.
   if (shedAgain.length > 0) notes.push(notIndexedNote(shedAgain));
@@ -639,6 +681,7 @@ function runSearchCore(registry: Registry, opts: SearchOptions): SearchOutcome {
     if (sections.length === 0) continue;
     sections.sort((a, b) => b.score - a.score || a.sectionIndex - b.sectionIndex);
     const group: SearchGroup = {
+      ...(c.local ? { local: { commit: c.local.commit, revision: c.local.revision } } : {}),
       library: c.entry.name,
       url: c.url,
       finalUrl: c.finalUrl,
@@ -663,19 +706,19 @@ function runSearchCore(registry: Registry, opts: SearchOptions): SearchOutcome {
   }
 
   // Bodies come from the CACHED DOCUMENT, stat-checked and re-split here — never from the index,
-  // which holds no text. D-39: this happens BEFORE the budget is spent, so what the budget
+  // which holds no text. This happens BEFORE the budget is spent, so what the budget
   // prices is what the reader will actually be handed.
   //
   // Three things this must survive. A section id the document no longer has is DROPPED rather
   // than guessed at: between the scan above and this read, another process (a `refresh`, a
   // get_docs fetch) may have replaced the document — or a planted index may be claiming
-  // sections that never existed (K1) — and the honest answer is fewer sections, never a
+  // sections that never existed — and the honest answer is fewer sections, never a
   // section chosen by position out of a document nobody scored. The cache is validated through
   // the CANDIDATE's own entry, not by looking the library name up in the registry map — a
-  // registry whose map KEY differs from its entry's `name` (which the S2 cases in
+  // registry whose map KEY differs from its entry's `name` (which some cases in
   // refresh.test.ts construct) would otherwise silently render no sections at all. And every
-  // heading and ancestor heading is cleaned and clipped HERE (S1), so `--json` obeys the same
-  // D-30 rule the rendered text does; bodies are clipped but never cleaned, because the body
+  // heading and ancestor heading is cleaned and clipped HERE, so `--json` obeys the same
+  // clean-and-clip rule the rendered text does; bodies are clipped but never cleaned, because the body
   // IS the document and laundering a control character inside a code sample would corrupt the
   // answer the agent asked for.
   const budget = sectionBudgetChars(base);
@@ -685,7 +728,11 @@ function runSearchCore(registry: Registry, opts: SearchOptions): SearchOutcome {
     const candidate = byLibrary.get(group.library);
     let split: SplitSection[] = [];
     try {
-      const hit = candidate ? readCache(candidate.entry.name, group.url, candidate.entry.ttlHours ?? DEFAULT_TTL_HOURS, { memoize: true }) : undefined;
+      if (candidate?.local) {
+        candidate.local.validate();
+        split = candidate.local.sections;
+      }
+      const hit = candidate && !candidate.local ? readCache(candidate.entry.name, group.url, candidate.entry.ttlHours ?? DEFAULT_TTL_HOURS, { memoize: true }) : undefined;
       if (hit && candidate) {
         const currentHash = hit.verifiedContentHash?.slice(0, 16) ?? documentHash(hit.content);
         const currentFinalUrl = hit.meta.finalUrl !== undefined && hit.meta.finalUrl !== group.url ? hit.meta.finalUrl : undefined;
@@ -709,27 +756,28 @@ function runSearchCore(registry: Registry, opts: SearchOptions): SearchOutcome {
           path: real!.path.map((p) => clipText(p, MAX_HEADING_CHARS)),
           level: real!.level,
           body: real!.body,
+          ...("local" in real! ? { local: (real as import("./local-sources.js").LocalSection).local } : {}),
         };
-        // D-43: reserve the footer against the exact rendered library block, including
-        // PAR-916's label and fence. If that leaves too little room for the guaranteed answer,
+        // Reserve the footer against the exact rendered library block, including
+        // the retrieved-text label and fence. If that leaves too little room for the guaranteed answer,
         // keep the irreducible section and let the renderer's ladder sacrifice accounting.
         const normalLimit = Math.max(0, budget - groupHeader(group).length);
         const limit = Math.max(normalLimit, guaranteedSectionChars(section));
         return { ...section, body: clipSearchBody(section, limit) };
       });
-    // K1: `matched` is now a count of sections the DOCUMENT has, not of postings the index
-    // claims. MEASURED before this: a hash-matching index carrying 50 `lengths` on a
+    // `matched` is a count of sections the DOCUMENT has, not of postings the index
+    // claims. MEASURED without this: a hash-matching index carrying 50 `lengths` on a
     // two-section document reported `matched: 50`.
     if (sections.length > 0) withBodies.push({ ...group, matched: sections.length, sections });
   }
   base.matchedLibraries -= groups.length - withBodies.length;
-  // PAR-815 (Phase 4) — redacted here, at the very end, after every internal use of the RAW
+  // Redacted here, at the very end, after every internal use of the RAW
   // `url` (the cache reads just above, keyed by `group.url`) is already done. `groupHeader`'s
   // own `sourceStampLine` call redacts independently for the rendered TEXT path regardless (so
   // this is a no-op for `formatSearchResults`, redaction being idempotent) — this is what
-  // closes the STRUCTURED `SearchOutcome.groups[].url`/`finalUrl` fields `search --json`
-  // serializes directly (the surface PAR-811 left open, per its own scope note in
-  // `retrieval.ts`).
+  // covers the STRUCTURED `SearchOutcome.groups[].url`/`finalUrl` fields `search --json`
+  // serializes directly (the surface outside the rendered-text redaction's scope, per its
+  // own scope note in `retrieval.ts`).
   const redactedGroups = withBodies.map((g) => ({
     ...g,
     url: redactUrlForDisplay(g.url),
@@ -742,7 +790,7 @@ function runSearchCore(registry: Registry, opts: SearchOptions): SearchOutcome {
   return base;
 }
 
-/** A20/PAR-729, D-51: one activity-log entry per call, whichever of `runSearchCore`'s three
+/** One activity-log entry per call, whichever of `runSearchCore`'s three
  *  return points it took — a thin wrapper around the core rather than a call at each of
  *  them, so a future new return point cannot silently skip logging the way three separate
  *  call sites could drift. `library` is set only when the caller named exactly one — a
@@ -751,13 +799,13 @@ function runSearchCore(registry: Registry, opts: SearchOptions): SearchOutcome {
  *  `matched` — at least one group was returned; `no-match` — libraries were searched but
  *  none matched; `not-cached` — nothing in scope had a cached document to search at all.
  *
- *  PAR-797 — `libraries` (a new, purely additive `ActivityEntry` field — no schema-version
- *  bump; see `activity-log.ts`'s own "new keys may be appended" rule) names the groups this
- *  call actually returned, for a MULTI-library search specifically: before this, that shape's
- *  entry carried `library: undefined` and no other field said which libraries were even
- *  consulted, unlike every other tool call this log records (`get_docs`, `resolve_library`,
+ *  `libraries` (a purely additive `ActivityEntry` field — no schema-version bump; see
+ *  `activity-log.ts`'s own "new keys may be appended" rule) names the groups this call
+ *  actually returned, for a MULTI-library search specifically: without it, that shape's
+ *  entry would carry `library: undefined` and no other field would say which libraries were
+ *  even consulted, unlike every other tool call this log records (`get_docs`, `resolve_library`,
  *  a single-library `refresh` all carry `library`; a full `refresh` at least carries no
- *  misleading single name either, but this gap was `search`'s alone). Sourced from
+ *  misleading single name either). Sourced from
  *  `outcome.groups` — the FINAL, already-capped-and-budget-selected list — not the raw
  *  pre-selection candidate set, so this is never longer than `MAX_RENDERED_LIBRARIES` by
  *  construction and never claims a library was "returned" when it was only matched and then
@@ -767,6 +815,13 @@ function runSearchCore(registry: Registry, opts: SearchOptions): SearchOutcome {
 export function runSearch(registry: Registry, opts: SearchOptions): SearchOutcome {
   validateTokenBudget(opts.maxTokens);
   const outcome = runSearchCore(registry, opts);
+  validateLocalSearchResults(outcome);
+  recordSearchActivity(registry, opts, outcome);
+  return outcome;
+}
+
+/** Log only the groups that survived the delivery path's final snapshot validation. */
+function recordSearchActivity(registry: Registry, opts: SearchOptions, outcome: SearchOutcome): void {
   const singleLibrary = opts.libraries?.length === 1 ? resolveLibrary(registry, opts.libraries[0]!)?.name : undefined;
   recordActivity({
     tool: "search",
@@ -775,7 +830,6 @@ export function runSearch(registry: Registry, opts: SearchOptions): SearchOutcom
     query: outcome.query,
     outcome: outcome.groups.length > 0 ? "matched" : outcome.searched === 0 ? "not-cached" : "no-match",
   });
-  return outcome;
 }
 
 /** 0 when the search returned at least one section, 1 when it did not. */
@@ -784,14 +838,14 @@ export function searchExitCode(outcome: SearchOutcome): 0 | 1 {
 }
 
 /**
- * The closing accounting D-35 asks for: how many libraries were searched out of how many are
+ * The closing accounting `search` promises: how many libraries were searched out of how many are
  * configured, and — when fewer than all are cached — how to cache the rest.
  *
  * `shown` is a parameter rather than `outcome.groups.length` so the budget arithmetic can price
  * this block BEFORE selection has decided what is shown; see `footerReserve`.
  *
- * N1: with a filter in play the line reports against BOTH numbers. "Searched 1 of 1 configured
- * library" was arithmetic about the filter, not information about the cache.
+ * With a filter in play the line reports against BOTH numbers. "Searched 1 of 1 configured
+ * library" would be arithmetic about the filter, not information about the cache.
  */
 function footerLines(outcome: SearchOutcome, shown: number): string[] {
   const filtered = outcome.requested !== outcome.configured;
@@ -823,7 +877,7 @@ function footerLines(outcome: SearchOutcome, shown: number): string[] {
 }
 
 /**
- * D-39 — how much of the budget the SECTIONS get. The accounting footer is not optional (it is
+ * How much of the budget the SECTIONS get. The accounting footer is not optional (it is
  * what stops "nothing matched" being read as "nothing was looked at"), so it is reserved out of
  * the budget rather than added on top of it, and the same reservation is computed in
  * `runSearch` and in `formatSearchResults` from the same fields — otherwise the two would
@@ -837,10 +891,10 @@ function footerReserve(outcome: SearchOutcome): number {
   return footerLines(outcome, Math.max(1, outcome.matchedLibraries - 1)).join("\n").length + BLOCK_JOIN.length;
 }
 
-/** D-43 rung 3 — the accounting compressed to one line, for a budget that can hold the answer
- *  and a line of accounting but not both in full. It keeps the two numbers that stop "nothing
- *  matched" being read as "nothing was looked at" (how many libraries were searched, of how
- *  many configured) and says outright that the rest was dropped, so a reader is never told a
+/** The ladder's middle rung — the accounting compressed to one line, for a budget that can
+ *  hold the answer and a line of accounting but not both in full. It keeps the two numbers
+ *  that stop "nothing matched" being read as "nothing was looked at" (how many libraries were
+ *  searched, of how many configured) and says outright that the rest was dropped, so a reader is never told a
  *  short footer is the whole story. */
 function shortFooterLine(outcome: SearchOutcome, shown: number): string {
   return (
@@ -860,14 +914,14 @@ function overshootNote(length: number, budgetChars: number): string {
 /** The characters the rendered library blocks may occupy with the accounting footer paid for
  *  in full. Zero when the footer alone fills the budget — which is not the end of the story:
  *  `guaranteeBodyChars` and the ladder in `formatSearchResults` are what keep a zero here from
- *  emptying the response (D-43). */
+ *  emptying the response. */
 function sectionBudgetChars(outcome: SearchOutcome): number {
   return Math.max(0, outcome.maxTokens * 4 - footerReserve(outcome));
 }
 
 /**
- * D-43 — the rendered size of the ONE section D-35 guarantees. It is the section heading,
- * PAR-916's retrieved-text boundary, and MIN_SECTION_BODY_CHARS of body text; when even that
+ * The rendered size of the ONE guaranteed section. It is the section heading,
+ * the retrieved-text boundary, and MIN_SECTION_BODY_CHARS of body text; when even that
  * cannot fit alongside the library header, the renderer sends it with the overshoot notice.
  */
 function guaranteedSectionChars(section: SplitSection): number {
@@ -888,7 +942,7 @@ function clipSearchBody(section: SplitSection, maxSectionChars: number): string 
   return section.body.slice(0, low);
 }
 
-/** The irreducible minimum D-43 protects: the best library's header, its `Source:` line, the
+/** The irreducible minimum the renderer protects: the best library's header, its `Source:` line, the
  *  best section's heading and MIN_SECTION_BODY_CHARS of that section's body. Every rendered
  *  response starts with exactly these characters, so a response clipped to any length at or
  *  above this one still contains them. */
@@ -916,18 +970,18 @@ function packBlocks(blocks: string[], room: number): { text: string; shown: numb
 }
 
 /** Human-readable result; the same text the CLI prints and the MCP `search` tool returns. */
-export function formatSearchResults(outcome: SearchOutcome): string {
+function renderSearchResults(outcome: SearchOutcome): string {
   const blocks = outcome.groups.map(
     (group) => groupHeader(group) + group.sections.map((s) => renderSearchSection(s)).join(SECTION_JOIN),
   );
   if (blocks.length === 0) {
-    // D-35: an honest zero-match message NAMES what was searched, so "nothing matched" can
+    // An honest zero-match message NAMES what was searched, so "nothing matched" can
     // never be read as "nothing was looked at".
     //
-    // PAR-810 — deliberately its OWN grammar, not `retrieval.ts`'s `noMatchNote` (`get_docs`'s
+    // Deliberately its OWN grammar, not `retrieval.ts`'s `noMatchNote` (`get_docs`'s
     // shared zero-match sentence): this message answers a per-LIBRARY-COUNT question across
     // zero or more libraries that a single-library grammar cannot state — see `noMatchNote`'s
-    // own doc comment and docs/decisions.md for the recorded reasoning. Not an accidental drift.
+    // own doc comment for the reasoning. Not an accidental drift.
     const named = outcome.searchedLibraries.map((n) => clipText(n, MAX_LIBRARY_CHARS));
     const where =
       named.length === 0
@@ -935,12 +989,12 @@ export function formatSearchResults(outcome: SearchOutcome): string {
         : `searched ${named.length} cached librar${named.length === 1 ? "y" : "ies"}: ${
             named.length <= MAX_NAMED_UNCACHED ? named.join(", ") : `${named.slice(0, MAX_NAMED_UNCACHED).join(", ")} and ${named.length - MAX_NAMED_UNCACHED} more`
           }`;
-    // PAR-845 — the zero-match wording DIFFERS when a searched library's own primary document
+    // The zero-match wording DIFFERS when a searched library's own primary document
     // is an index of links: `search` only ever indexed THAT document (never a page `get_docs`
     // would follow into from it), so "nothing matched" here is a narrower claim than it is for a
     // full-text library, and `get_docs` — which DOES follow those links — may still find
-    // something. Named explicitly rather than silently folded into the generic advice line,
-    // per docs/decisions.md's PAR-845 entry (option 2: disclose, don't index followed pages here).
+    // something. Named explicitly rather than silently folded into the generic advice line:
+    // the chosen trade-off is to disclose the gap, not to index followed pages here.
     const indexOnlyNamed = outcome.indexOnlyLibraries.map((n) => clipText(n, MAX_LIBRARY_CHARS));
     const indexOnlyNote =
       indexOnlyNamed.length === 0
@@ -951,20 +1005,22 @@ export function formatSearchResults(outcome: SearchOutcome): string {
               : `${indexOnlyNamed.slice(0, MAX_NAMED_UNCACHED).join(", ")} and ${indexOnlyNamed.length - MAX_NAMED_UNCACHED} more`
           } ${indexOnlyNamed.length === 1 ? "is" : "are"} an index of links, not the documentation itself — search only looked at that index; get_docs may find more by following its links, which this search does not do.`;
     return [
-      `No sections matched "${outcome.query}" — ${where}.`,
+      outcome.query.includes('"')
+        ? `No sections matched — ${where}.\nQuery:\n${fenceEchoedIdentifier(outcome.query, 200)}`
+        : `No sections matched "${outcome.query}" — ${where}.`,
       "Try broader terms, or get_docs for one library.",
       ...(indexOnlyNote ? [indexOnlyNote] : []),
       "",
       ...footerLines(outcome, 0),
     ].join("\n");
   }
-  // D-43 — THE ANSWER OUTRANKS THE ACCOUNTING. `selectAcrossLibraries` priced every block
+  // THE ANSWER OUTRANKS THE ACCOUNTING. `selectAcrossLibraries` priced every block
   // exactly against a budget that had the footer reserved out of it; what is left here is the
   // case where that reservation and the guarantee cannot both be paid. The order of sacrifice
   // is: other libraries (already dropped by selection), then the section body (already clipped
   // by `guaranteeBodyChars`), then the footer — shortened to one line, then dropped — and never
-  // the section. MEASURED before this: at `--max-tokens 20` the footer was reserved first, the
-  // sections floored at zero and the body sliced to nothing, so 249 characters of pure
+  // the section. MEASURED without this ladder: at `--max-tokens 20` the footer was reserved
+  // first, the sections floored at zero and the body sliced to nothing, so 249 characters of pure
   // accounting came back claiming "1 shown within the budget" over no library block at all.
   const total = outcome.maxTokens * 4;
   const minimum = irreducibleMinimum(outcome);
@@ -985,9 +1041,16 @@ export function formatSearchResults(outcome: SearchOutcome): string {
     const { text, shown } = packBlocks(blocks, room);
     return text + rung.tail(shown);
   }
-  // Not even the minimum fits. It goes out anyway — that is what D-35 guarantees and what D-43
-  // ranks above the accounting — and the response says, in one line, that it is over budget.
+  // Not even the minimum fits. It goes out anyway — the one section is guaranteed and ranks
+  // above the accounting — and the response says, in one line, that it is over budget.
   return `${minimum}${BLOCK_JOIN}${overshootNote(minimum.length, total)}`;
+}
+
+/** Validate after rendering too: formatting can take time on a large local corpus. */
+export function formatSearchResults(outcome: SearchOutcome): string {
+  const rendered = renderSearchResults(outcome);
+  if (!validateLocalSearchResults(outcome)) return rendered;
+  return formatSearchResults(outcome);
 }
 
 /** The MCP `search` tool body: the formatted results for `query`. Never throws. */
@@ -995,11 +1058,21 @@ export function searchToolText(registry: Registry, opts: SearchOptions): string 
   return searchToolResult(registry, opts).text;
 }
 
-/** `searchToolText` plus whether it failed, so the server can mark a failure `isError`
- *  (PAR-1044 L-29). Never throws. */
+/** Render and validate one delivery before recording the groups it actually contains. */
+export function searchForDelivery(registry: Registry, opts: SearchOptions): { outcome: SearchOutcome; text: string } {
+  validateTokenBudget(opts.maxTokens);
+  const outcome = runSearchCore(registry, opts);
+  const text = formatSearchResults(outcome);
+  recordSearchActivity(registry, opts, outcome);
+  return { outcome, text };
+}
+
+/** `searchToolText` plus whether it failed, so the server can mark a failure `isError`.
+ *  Never throws. */
 export function searchToolResult(registry: Registry, opts: SearchOptions): { text: string; failed: boolean } {
   try {
-    return { text: formatSearchResults(runSearch(registry, opts)), failed: false };
+    const { text } = searchForDelivery(registry, opts);
+    return { text, failed: false };
   } catch {
     // Raw exceptions may contain personal cache paths or secrets. The CLI can diagnose
     // locally; the MCP response stays fixed-shape and offers a reviewed report.

@@ -1,5 +1,5 @@
 /**
- * D-23 — the one tokenizer VibeCTX uses for queries, headings, section bodies and
+ * The one tokenizer VibeCTX uses for queries, headings, section bodies and
  * code blocks. Retrieval quality lives or dies here: `useEffect` has to match "use
  * effect", `policies` has to match `policy`, and none of it may open a
  * pathological-input hole, so every scan below is a single linear pass over the
@@ -8,7 +8,7 @@
  */
 
 /**
- * D-38 — THE RETRIEVAL VERSION. Bump this by one whenever you change ANY of:
+ * THE RETRIEVAL VERSION. Bump this by one whenever you change ANY of:
  *
  *   1. `tokenize` or `stem` (this file) — the tokens a document is stored under;
  *   2. `splitSections` (retrieval.ts) — which section a token belongs to, and how many there are;
@@ -18,8 +18,9 @@
  * the DOCUMENT is unchanged, which is exactly why a change to the code above slips past it. An
  * index built by yesterday's tokenizer describes the same bytes under different terms, so
  * today's query looks up terms that are not there and the answer is silently EMPTY rather than
- * visibly wrong. MEASURED by the PAR-659 schema gate: deleting the `ies→y` stemmer rule made a
- * surviving index return zero groups where a freshly built one returns the right section.
+ * visibly wrong. MEASURED by test/search-retrieval-version.test.ts: deleting the `ies→y`
+ * stemmer rule made a surviving index return zero groups where a freshly built one returns
+ * the right section.
  *
  * `readIndex` refuses a file whose `retrievalVersion` is not this one, exactly as it refuses a
  * stale hash: the postings are rebuilt from the cache, never used. So bumping this costs one
@@ -35,7 +36,7 @@ export const RETRIEVAL_VERSION = 2;
  *  token, it is a denial-of-service payload, and dropping it keeps ranking linear. */
 export const MAX_TOKEN_CHARS = 64;
 
-/** D-23's stopword list. Small and closed on purpose: these are the words a vibe
+/** The stopword list. Small and closed on purpose: these are the words a vibe
  *  coder types around the terms that matter ("how do I use the router"), never the
  *  terms themselves. Removed BEFORE stemming, so `does` cannot survive as `doe`. */
 export const STOPWORDS: ReadonlySet<string> = new Set([
@@ -183,7 +184,7 @@ function isVowelAt(t: string, i: number): boolean {
 
 /**
  * Repair (d) — the silent `e` put BACK. Porter step 1b's `*o` rule, narrowed to the case
- * that bit us (R1): `ing`/`ed` came off a silent-e verb and left a bare three-letter
+ * that bit us: `ing`/`ed` came off a silent-e verb and left a bare three-letter
  * consonant-vowel-consonant stem — `noted` → `not`, `typed`/`typing` → `typ`, `based` →
  * `bas` — while the base form kept its `e` (repair (b) only fires from five characters up).
  * So the pair never met, and the stem collided with a high-frequency word (`not`, `see`).
@@ -214,7 +215,7 @@ function stripSilentE(t: string): string | undefined {
 }
 
 /**
- * D-23's light deterministic stemmer. Three ordered passes, every rule refusing to cut
+ * The light deterministic stemmer. Three ordered passes, every rule refusing to cut
  * below three characters (c), and nothing at all applied to a token under four
  * characters or containing a digit (`utf8s`, version numbers):
  *
@@ -228,7 +229,7 @@ function stripSilentE(t: string): string | undefined {
  *
  * Two passes for suffixes rather than one so `settings` → `setting` → `set` converges
  * with `set`. What this buys, MEASURED by test/tokenize.test.ts "stems inflections of
- * the same word to one token" and "(d) converges the review gate's silent-e probe list":
+ * the same word to one token" and the silent-e probe-list test beside it:
  * parse/parsing/parsed/parses, create/creating/created, use/uses/used, run/running,
  * handle/handling, cache/caching/cached, route/routes/routing, policy/policies,
  * query/queries/querying, and — since repair (d) — note/noted/noting, type/typed/typing,
@@ -253,7 +254,7 @@ function stripSilentE(t: string): string | undefined {
  * Queries and documents go through the same function, so a collision costs precision,
  * never a match.
  *
- * D-38: BUMP `RETRIEVAL_VERSION` (top of this file) WHEN YOU CHANGE ANY RULE HERE. The search
+ * BUMP `RETRIEVAL_VERSION` (top of this file) WHEN YOU CHANGE ANY RULE HERE. The search
  * index stores documents under their STEMS; change a rule and every posting list on disk is
  * keyed to the old stems while queries arrive as the new ones, which the content hash cannot
  * see. MEASURED: deleting the `ies→y` rule made a surviving index return zero groups.
@@ -305,7 +306,7 @@ export function stem(token: string): string {
  * all-stopword fallback keeps a query like "how to do this" from tokenizing to
  * nothing at all.
  *
- * D-38: BUMP `RETRIEVAL_VERSION` (top of this file) WHEN YOU CHANGE THIS — the splitting
+ * BUMP `RETRIEVAL_VERSION` (top of this file) WHEN YOU CHANGE THIS — the splitting
  * rules and the stopword list included. The search index is keyed to this function's output.
  */
 export function tokenize(text: string): string[] {

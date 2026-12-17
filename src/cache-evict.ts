@@ -5,17 +5,16 @@ import { readMetaFile } from "./cache-meta.js";
 import { writeStderrWarning } from "./redact-paths.js";
 
 /**
- * PAR-652 item 7a — a total size cap on the cache, with least-recently-used eviction.
+ * A total size cap on the cache, with least-recently-used eviction.
  *
- * Nothing bounded the cache before this. `vibectx warm` on a large project caches one
+ * Without it, nothing bounds the cache. `vibectx warm` on a large project caches one
  * primary document per dependency, each up to the 25 MiB `PRIMARY_DOC_MAX_BYTES`, and
  * nothing ever removed one — a cache is not supposed to be able to fill a laptop.
  *
  * WHAT COUNTS AND WHAT IS EVICTED ARE DIFFERENT SETS, deliberately.
  *   Counted toward the cap: every regular file under the cache root, including
- *   `index.json`, `resolved.json`, `activity.json` (PAR-799: missing from this list before —
- *   `scanCache`'s own generic top-level loop already counted it, this comment just hadn't kept
- *   up), `doctor.json` and `projects/*.json` — because the cap is a promise about disk, and a
+ *   `index.json`, `resolved.json`, `activity.json` (counted by `scanCache`'s generic top-level
+ *   loop), `doctor.json` and `projects/*.json` — because the cap is a promise about disk, and a
  *   promise that ignores half the directory is not one.
  *   Evictable: only library DOCUMENTS — a `<slug>.md` with its `<slug>.meta.json`, inside a
  *   per-library directory. Those are re-fetchable from the network; a resolution record or
@@ -24,16 +23,16 @@ import { writeStderrWarning } from "./redact-paths.js";
  * RECENCY is `meta.fetchedAt`, which `touchCache` already refreshes on every 304
  * revalidation — so a document that is still being used keeps moving to the back of the
  * queue even when its bytes never change. A meta file that fails `toCacheMeta` validation
- * (D-71, PAR-749 — shared with `cache.ts` via `./cache-meta.js`; before D-71 this file parsed
- * `.meta.json` itself, ad hoc and more laxly than `readCache`) sorts as oldest: post-A4,
- * `readCache` treats the same failure as fully UNCACHED rather than "stale but served" (N-6 is
- * superseded), and a document whose meta this process cannot trust is exactly the one to drop
- * first here too — "oldest" for eviction purposes, not a claim that it is still being served.
+ * (shared with `cache.ts` via `./cache-meta.js`, so this file never parses `.meta.json` ad hoc
+ * or more laxly than `readCache`) sorts as oldest: `readCache` treats the same failure as
+ * fully UNCACHED rather than "stale but served", and a document whose meta this process
+ * cannot trust is exactly the one to drop first here too — "oldest" for eviction purposes,
+ * not a claim that it is still being served.
  *
- * WHAT "THIS RUN" MEANS is one sweep, not one process (R3, PAR-652c). `writtenThisRun` holds
+ * WHAT "THIS RUN" MEANS is one sweep, not one process. `writtenThisRun` holds
  * the documents written since the last sweep, and the sweep clears it down to the write that
- * triggered it. It used to hold everything the process had ever written, which in a server is
- * everything, full stop — so the cap applied to a fresh process and to nothing else. The
+ * triggered it. Holding everything the process has ever written would, in a server, mean
+ * everything, full stop — so the cap would apply to a fresh process and to nothing else. The
  * protection's job is narrow: stop a single write being undone by the sweep it triggers. Once
  * a document has survived one sweep it has been returned to its caller and is re-fetchable,
  * so it takes its turn like any other.
@@ -51,11 +50,10 @@ import { writeStderrWarning } from "./redact-paths.js";
  * cache directory is a trust boundary: a link planted in it must not be able to aim a
  * delete anywhere else.
  *
- * THE ROOT ITSELF is checked the same way (D-46, PAR-652b). It was the one position where
- * nothing did: the walk refused to descend a symlinked LIBRARY directory but `readdirSync`
- * followed a symlinked ROOT without a word, and the security gate measured the consequence —
- * a link planted in the root position made this function delete `Documents/project/thesis.md`,
- * a file it had never written. The root must now be PROVEN a real directory before a single
+ * THE ROOT ITSELF is checked the same way. The walk refuses to descend a symlinked LIBRARY
+ * directory, but `readdirSync` follows a symlinked ROOT without a word, and the consequence is
+ * concrete — a link planted in the root position can make this function delete
+ * `Documents/project/thesis.md`, a file it never wrote. The root must be PROVEN a real directory before a single
  * `rmSync` runs; a symlink there is refused once on stderr and the sweep is skipped, never
  * followed.
  */
@@ -70,7 +68,7 @@ export const DEFAULT_CACHE_MAX_MB = 512;
  *
  * The alternative designs were: stat the whole cache on every write (a warm run writes
  * hundreds of documents, so that is hundreds of full directory walks — the "stat the world"
- * the brief rules out), or keep a running total in a sidecar file (a second piece of
+ * cost this design rules out), or keep a running total in a sidecar file (a second piece of
  * mutable state that two concurrent vibectx processes would have to agree on, which is the
  * bug class `atomic-store.ts` exists to avoid).
  *
@@ -80,7 +78,7 @@ export const DEFAULT_CACHE_MAX_MB = 512;
  * new work. The price is the overshoot: between sweeps the cache may exceed the cap by up to
  * the threshold plus one document.
  *
- * WHERE THIS NUMBER COMES FROM (Q2, PAR-652c) — nowhere. 16 MiB is a chosen constant, not a
+ * WHERE THIS NUMBER COMES FROM — nowhere. 16 MiB is a chosen constant, not a
  * figure derived from a cost measurement, and no measurement would produce it: it is the
  * ratio between two costs (a sweep's `lstat` walk against the writes it is amortised over)
  * and any value spanning an order of magnitude either way would be defensible. What IS
@@ -136,7 +134,7 @@ let bytesSinceSweep = 0;
 let sweeps = 0;
 let sweptEver = false;
 let lastSummary: EvictionSummary | undefined;
-/** Roots already refused under D-46 — the note is said once per root, not once per sweep. */
+/** Roots already refused as unsweepable — the note is said once per root, not once per sweep. */
 let refusedRoots = new Set<string>();
 
 /** Test seam and per-process reset: forget which documents this run wrote and what it swept. */
@@ -167,8 +165,8 @@ export function lastEvictionSummary(): EvictionSummary | undefined {
  * falls back to the default rather than silently disabling the cap — a typo must not be a
  * way to lose the bound.
  *
- * AND IT SAYS SO (K3, PAR-652c). Falling back silently made a typo indistinguishable from a
- * setting that worked: `VIBECTX_CACHE_MAX_MB=2GB` or `=-1` produced a 512 MB cache and no
+ * AND IT SAYS SO. Falling back silently would make a typo indistinguishable from a
+ * setting that worked: `VIBECTX_CACHE_MAX_MB=2GB` or `=-1` would produce a 512 MB cache and no
  * clue why, which is the worst of both — the bound is kept, and the user's intent is thrown
  * away without a word. One line per process, on the first substitution, naming the value that
  * was refused. An absent or empty variable is not a typo and says nothing.
@@ -204,7 +202,7 @@ export function cacheCapBytes(env: NodeJS.ProcessEnv = process.env, warn?: (mess
  * A flat 16 MiB was chosen against the 512 MB default, where it is 3 % of the cap and the
  * overshoot is invisible. Against a small cap it was the whole story: 12 MiB of writes against
  * a 2 MB cap never reached the threshold, so after the first write NO sweep ran and the cache
- * finished 6× over its cap with nothing said (MEASURED by the review gate, PAR-652c R3).
+ * finished 6× over its cap with nothing said (MEASURED).
  * Tying the threshold to the cap makes the overshoot a property of the cap the user set rather
  * than of a constant sized for a different one: at most half the cap of accumulated writes,
  * plus the document that triggered the sweep.
@@ -236,7 +234,7 @@ function isRealDirectory(path: string): boolean {
 }
 
 /**
- * D-46: may this root be swept at all?
+ * May this root be swept at all?
  *
  * `true` only when the root is a real directory, or does not exist yet — a cache that has
  * not been created is not an attack and has nothing to evict, so it is walked (and found
@@ -276,17 +274,16 @@ function rootIsSweepable(root: string, warn: (message: string) => void): boolean
  * to reach that answer was 103 ms of JSON for 10,000 documents that needed no work at all.
  * The size total needs only `lstat`; recency is needed only once the cap is exceeded.
  *
- * D-71 (PAR-749, Root 2) — `readMetaFile` (`./cache-meta.js`), the SAME strict, per-field
+ * It uses `readMetaFile` (`./cache-meta.js`), the SAME strict, per-field
  * validator `readCache` and `dropFollowedPageCache` use, not an ad hoc `typeof`/`isFinite`
- * parse of `fetchedAt` alone. Before this, this was the laxest of the four `.meta.json`
- * readers in the codebase — it accepted a `fetchedAt` of any length with no shape check,
- * the exact gap A4 closed for `readCache` (an unbounded fractional-seconds group is not a
+ * parse of `fetchedAt` alone. An ad hoc parse here would be the laxest of the four `.meta.json`
+ * readers in the codebase — accepting a `fetchedAt` of any length with no shape check,
+ * the exact gap `readCache`'s validation closes (an unbounded fractional-seconds group is not a
  * length backstop, see `cache-meta.ts`'s `ISO_INSTANT` comment). A meta that fails validation
- * (bad `fetchedAt`, but also now a missing/invalid `url` or an oversized `etag`) keeps
+ * (bad `fetchedAt`, but also a missing/invalid `url` or an oversized `etag`) keeps
  * `fetchedAtMs` at 0 and sorts as oldest — eviction's own judgement that a document whose
  * meta this process cannot trust is the one to drop first, not a claim that `readCache` would
- * still serve it as merely "stale" (N-6 is superseded there too; see this file's own top
- * comment).
+ * still serve it as merely "stale" (see this file's own top comment).
  */
 function resolveRecency(candidates: CandidateDocument[]): void {
   for (const doc of candidates) {
@@ -353,19 +350,19 @@ function scanCache(root: string): { totalBytes: number; candidates: CandidateDoc
  * Bring the cache under the cap, evicting least-recently-fetched documents first and never
  * one this run wrote. Returns the summary, or `undefined` when the cap is off.
  *
- * D-71 (PAR-749, Root 2) — the recency this sorts by is now read at the same trust level as
+ * The recency this sorts by is read at the same trust level as
  * every other `.meta.json` reader (`resolveRecency`, above). The DELETE decision itself still
  * does not require `dropFollowedPageCache`'s `metaMatchesSlug` provenance proof, and that is
- * deliberate, not the "no trust check" gap Root 2 named: this function frees space from
+ * deliberate, not a missing trust check: this function frees space from
  * candidates `scanCache` already proved are real `<slug>.md`/`<slug>.meta.json` pairs under a
- * root D-46 already proved is this tool's own real cache directory, and it does not need to
+ * root already proved to be this tool's own real cache directory, and it does not need to
  * tell one URL's document apart from another's the way a KEEP-these/DROP-the-rest call does —
  * every candidate is equally eligible for space regardless of what its meta claims. This is
- * also the mechanism by which eviction can reach old-format (pre-D-71, non-hash-suffixed)
+ * also the mechanism by which eviction can reach old-format (non-hash-suffixed)
  * cache files: `scanCache` discovers whatever `<slug>.md`/`<slug>.meta.json` pairs actually
  * exist on disk rather than deriving the slug it expects from a URL, so a document orphaned
  * under its old name is just another candidate. That reach is CONDITIONAL, not automatic,
- * stated plainly because D-71's own migration note oversold it: this function does nothing at
+ * stated plainly because it is easy to overstate: this function does nothing at
  * all below the cap (the `totalBytes <= capBytes` return just below), so under a typical cache
  * that never exceeds `VIBECTX_CACHE_MAX_MB` (512 MB default), orphaned old-format files are
  * never evicted by this path — they simply sit on disk, wasted space rather than a hazard,
@@ -379,12 +376,12 @@ export function enforceCacheSizeCap(
 ): EvictionSummary | undefined {
   const env = opts.env ?? process.env;
   const warn = opts.warn ?? ((m: string) => writeStderrWarning(m));
-  const capBytes = cacheCapBytes(env, warn); // may say once that a bad value fell back (K3)
+  const capBytes = cacheCapBytes(env, warn); // may say once that a bad value fell back
   sweeps += 1;
   bytesSinceSweep = 0;
   sweptEver = true;
   if (capBytes === undefined) return undefined;
-  // D-46: prove the root before anything below can delete through it.
+  // Prove the root before anything below can delete through it.
   if (!rootIsSweepable(root, warn)) return undefined;
   const { totalBytes, candidates } = scanCache(root);
   const summary: EvictionSummary = {
@@ -473,7 +470,7 @@ export function formatBytes(bytes: number): string {
  * sweep only when enough has been written since the last sweep (or this is the first write
  * of the process). Best effort — never throws into the write path.
  *
- * THE PROTECTED SET IS CLEARED AT EVERY SWEEP (R3, PAR-652c), leaving only the write that
+ * THE PROTECTED SET IS CLEARED AT EVERY SWEEP, leaving only the write that
  * triggered it. It used to accumulate for the life of the process, which in a server — one
  * process for days — meant every document it had ever fetched was permanently unevictable and
  * the cap silently stopped applying: MEASURED, twelve 1 MiB documents against a 2 MB cap left

@@ -15,7 +15,7 @@ import { ACTIVITY_LOG_MAX_ENTRIES, ACTIVITY_LOG_ROTATE_ENTRIES, DEFAULT_ACTIVITY
 import { dispatchCli, runLogCli } from "../src/cli.js";
 
 /**
- * PAR-1039 (final audit M-5, L-19; amends B-24) — the live `activity.json` rotates at
+ * Rotation with a linked trail (amends B-24) — the live `activity.json` rotates at
  * ACTIVITY_LOG_ROTATE_ENTRIES into a sequence-named archive, and each new file's first line is a
  * link record to the archive it replaced, so the files form a trail back to the oldest kept.
  * Tests seed the live file directly with NDJSON records (the format `recordActivity` appends), so
@@ -70,14 +70,14 @@ function rotateTimes(n: number, opts: { env?: NodeJS.ProcessEnv; warn?: (m: stri
   return next;
 }
 
-describe("PAR-1039: rotation with a linked trail", () => {
+describe("rotation with a linked trail", () => {
   it("constants match Tom's decision: rotate at 4,000 entries, keep 5 archives, show 2,000", () => {
     expect(ACTIVITY_LOG_ROTATE_ENTRIES).toBe(4000);
     expect(DEFAULT_ACTIVITY_LOG_ARCHIVES).toBe(5);
     expect(ACTIVITY_LOG_MAX_ENTRIES).toBe(2000);
   });
 
-  it("PAR-1039: the next entry after 4,000 rotates the live log to activity-000001.json, with one stderr line", () => {
+  it("the next entry after 4,000 rotates the live log to activity-000001.json, with one stderr line", () => {
     seedLive(0, 4000);
     const before = readFileSync(activityLogPath());
     const warnings: string[] = [];
@@ -92,14 +92,14 @@ describe("PAR-1039: rotation with a linked trail", () => {
     expect(statSync(activityLogPath()).mode & 0o777).toBe(0o600);
   });
 
-  it("PAR-1039: below 4,000 entries nothing rotates", () => {
+  it("below 4,000 entries nothing rotates", () => {
     seedLive(0, 3999);
     log(3999);
     expect(archives()).toEqual([]);
     expect(readActivityLog().problem).toBeUndefined();
   });
 
-  it("PAR-1039: the new file's first line is a link record naming the archive, its count, first and last timestamps, SHA-256 and rotatedAt", () => {
+  it("the new file's first line is a link record naming the archive, its count, first and last timestamps, SHA-256 and rotatedAt", () => {
     seedLive(0, 4000);
     log(4000);
     const archive = join(dir, "activity-000001.json");
@@ -117,7 +117,7 @@ describe("PAR-1039: rotation with a linked trail", () => {
     });
   });
 
-  it("PAR-1039: each rotation links to the one before it, so the files form a chain", () => {
+  it("each rotation links to the one before it, so the files form a chain", () => {
     rotateTimes(3);
     expect(archives()).toEqual(["activity-000001.json", "activity-000002.json", "activity-000003.json"]);
     expect(firstLine(activityLogPath())).toMatchObject({ type: "rotation", previous: "activity-000003.json", previousSeq: 3 });
@@ -126,7 +126,7 @@ describe("PAR-1039: rotation with a linked trail", () => {
     expect(firstLine(join(dir, "activity-000001.json")).type).toBeUndefined(); // the first-ever file has no link
   });
 
-  it("PAR-1039: vibectx log follows the chain for the newest 2,000 entries across the live file and archives", () => {
+  it("vibectx log follows the chain for the newest 2,000 entries across the live file and archives", () => {
     seedLive(0, 4000);
     log(4000);
     for (let i = 4001; i < 4010; i++) log(i);
@@ -139,7 +139,7 @@ describe("PAR-1039: rotation with a linked trail", () => {
     expect(report.problem).toBeUndefined(); // the link record is not an invalid entry
   });
 
-  it("PAR-1039: a retention drop is reported as 'older history removed: <archive>'", () => {
+  it("a retention drop is reported as 'older history removed: <archive>'", () => {
     rotateTimes(6);
     expect(archives()).toEqual(["activity-000002.json", "activity-000003.json", "activity-000004.json", "activity-000005.json", "activity-000006.json"]);
     // Walk the whole trail: the oldest kept archive still names the removed one.
@@ -149,7 +149,7 @@ describe("PAR-1039: rotation with a linked trail", () => {
     expect(report.problem).toContain("older history removed: activity-000001.json");
   });
 
-  it("PAR-1039: the rotation that drops an archive names it on its one stderr line", () => {
+  it("the rotation that drops an archive names it on its one stderr line", () => {
     rotateTimes(5);
     const warnings: string[] = [];
     rotateTimes(1, { warn: (m) => warnings.push(m) });
@@ -157,7 +157,7 @@ describe("PAR-1039: rotation with a linked trail", () => {
     expect(warnings[0]).toMatch(/moved to activity-000006\.json; older history removed: activity-000001\.json$/);
   });
 
-  it("PAR-1039: a planted-symlink archive in the chain is refused, not followed", () => {
+  it("a planted-symlink archive in the chain is refused, not followed", () => {
     rotateTimes(2);
     const outside = join(mkdtempSync(join(tmpdir(), "vibectx-rotation-outside-")), "foreign.json");
     writeFileSync(outside, lines(9000, 9005));
@@ -171,7 +171,7 @@ describe("PAR-1039: rotation with a linked trail", () => {
     rmSync(join(outside, ".."), { recursive: true, force: true });
   });
 
-  it("PAR-1039: a symlink planted at the next archive name is never written through", () => {
+  it("a symlink planted at the next archive name is never written through", () => {
     seedLive(0, 4000);
     const outside = join(mkdtempSync(join(tmpdir(), "vibectx-rotation-outside-")), "victim.txt");
     writeFileSync(outside, "precious\n");
@@ -182,7 +182,7 @@ describe("PAR-1039: rotation with a linked trail", () => {
     rmSync(join(outside, ".."), { recursive: true, force: true });
   });
 
-  it("PAR-1039: retention follows this trail only; a planted archive name with a large number steers no deletion", () => {
+  it("retention follows this trail only; a planted archive name with a large number steers no deletion", () => {
     rotateTimes(2);
     writeFileSync(join(dir, "activity-999999.json"), "planted\n", { mode: 0o600 });
     writeFileSync(join(dir, `activity-${"9".repeat(22)}.json`), "planted\n", { mode: 0o600 }); // not a safe integer
@@ -198,7 +198,7 @@ describe("PAR-1039: rotation with a linked trail", () => {
     expect(readActivityTrail().end).toEqual({ kind: "start" });
   });
 
-  it("PAR-1039 audit (F-A1039-1): while another process holds the rotation claim, the entry is appended and nothing rotates", async () => {
+  it("while another process holds the rotation claim, the entry is appended and nothing rotates", async () => {
     seedLive(0, 4000);
     const st = statSync(activityLogPath());
     const claim = join(dir, `activity.json.rotating-${st.dev}-${st.ino}`);
@@ -214,7 +214,7 @@ describe("PAR-1039: rotation with a linked trail", () => {
     expect(existsSync(claim)).toBe(true); // someone else's claim is left alone
   });
 
-  it("PAR-1039 audit (F-A1039-1): a claim older than the stale age is taken over even if its process ID is in use, and removed after rotating", async () => {
+  it("a claim older than the stale age is taken over even if its process ID is in use, and removed after rotating", async () => {
     seedLive(0, 4000);
     const st = statSync(activityLogPath());
     const claim = join(dir, `activity.json.rotating-${st.dev}-${st.ino}`);
@@ -231,7 +231,7 @@ describe("PAR-1039: rotation with a linked trail", () => {
     expect(existsSync(claim)).toBe(false);
   });
 
-  it("PAR-1039 (marker recovery): a marker left by a crashed holder whose process is gone is cleared at once, and rotation resumes", async () => {
+  it("marker recovery: a marker left by a crashed holder whose process is gone is cleared at once, and rotation resumes", async () => {
     const { spawnSync } = await import("node:child_process");
     const dead = spawnSync(process.execPath, ["-e", "process.exit(0)"]).pid; // a process that has exited
     seedLive(0, 4000);
@@ -243,7 +243,7 @@ describe("PAR-1039: rotation with a linked trail", () => {
     expect(existsSync(claim)).toBe(false);
   });
 
-  it("PAR-1039 (marker): a link planted at the marker path is never followed or written through, and rotation proceeds", () => {
+  it("marker: a link planted at the marker path is never followed or written through, and rotation proceeds", () => {
     seedLive(0, 4000);
     const st = statSync(activityLogPath());
     const claim = join(dir, `activity.json.rotating-${st.dev}-${st.ino}`);
@@ -258,7 +258,7 @@ describe("PAR-1039: rotation with a linked trail", () => {
     rmSync(join(outside, ".."), { recursive: true, force: true });
   });
 
-  it("PAR-1039 audit pass 2 (F-A1039-2): at the archive-number ceiling, rotation is skipped with one line and the trail stays readable", () => {
+  it("at the archive-number ceiling, rotation is skipped with one line and the trail stays readable", () => {
     rotateTimes(1);
     writeFileSync(join(dir, "activity-999999999999.json"), "planted at the ceiling\n", { mode: 0o600 });
     const warnings: string[] = [];
@@ -269,7 +269,7 @@ describe("PAR-1039: rotation with a linked trail", () => {
     expect(warnings.filter((w) => w.includes("archive numbering"))).toHaveLength(1);
   });
 
-  it("PAR-1039 audit (F-A1039-2): a planted archive name at the top of the safe-integer range does not break numbering", () => {
+  it("a planted archive name at the top of the safe-integer range does not break numbering", () => {
     rotateTimes(1);
     writeFileSync(join(dir, "activity-9007199254740991.json"), "planted\n", { mode: 0o600 });
     rotateTimes(1);
@@ -280,14 +280,14 @@ describe("PAR-1039: rotation with a linked trail", () => {
     expect(readActivityLog().problem).toBeUndefined();
   });
 
-  it("PAR-1039: an archive that cannot be read as a log ends the trail, and says so", () => {
+  it("an archive that cannot be read as a log ends the trail, and says so", () => {
     rotateTimes(2);
     writeFileSync(join(dir, "activity-000002.json"), "{ not a log", { mode: 0o600 });
     expect(readActivityLog().problem).toContain("archive activity-000002.json cannot be read as a log; older history cannot be followed past it");
     expect(readActivityTrail().end).toEqual({ kind: "unreadable", name: "activity-000002.json" });
   });
 
-  it("PAR-1039: past the 2,000-entry window an unreadable archive still ends the trail with its reason", () => {
+  it("past the 2,000-entry window an unreadable archive still ends the trail with its reason", () => {
     rotateTimes(2); // archive 2 alone fills the window, so archive 1 is reached by its link only
     writeFileSync(join(dir, "activity-000001.json"), "{ not a log", { mode: 0o600 });
     const report = readActivityLog();
@@ -295,7 +295,7 @@ describe("PAR-1039: rotation with a linked trail", () => {
     expect(report.problem).toContain("archive activity-000001.json cannot be read as a log");
   });
 
-  it("PAR-1039: --trail does not follow a symlinked cache root", () => {
+  it("--trail does not follow a symlinked cache root", () => {
     rotateTimes(1);
     const linkedRoot = join(mkdtempSync(join(tmpdir(), "vibectx-rotation-root-")), "root");
     symlinkSync(dir, linkedRoot);
@@ -305,7 +305,7 @@ describe("PAR-1039: rotation with a linked trail", () => {
     rmSync(join(linkedRoot, ".."), { recursive: true, force: true });
   });
 
-  it("PAR-1039: a link record cannot point outside the cache; the archive name comes from its sequence number only", () => {
+  it("a link record cannot point outside the cache; the archive name comes from its sequence number only", () => {
     const outsideDir = mkdtempSync(join(tmpdir(), "vibectx-rotation-outside-"));
     writeFileSync(join(outsideDir, "activity-000001.json"), lines(9000, 9005));
     const hostile = { schemaVersion: ACTIVITY_LOG_SCHEMA_VERSION, type: "rotation", previous: `../${outsideDir.split("/").pop()}/activity-000001.json`, previousSeq: 7, previousEntries: 5, rotatedAt: at(1) };
@@ -317,26 +317,26 @@ describe("PAR-1039: rotation with a linked trail", () => {
   });
 });
 
-describe("PAR-1039: archive retention setting", () => {
-  it("PAR-1039: by default 5 archives are kept", () => {
+describe("archive retention setting", () => {
+  it("by default 5 archives are kept", () => {
     rotateTimes(7);
     expect(archives()).toHaveLength(5);
     expect(archives()[0]).toBe("activity-000003.json");
   });
 
-  it("PAR-1039: VIBECTX_LOG_ARCHIVES=0 keeps no archives, and the trail still names what was removed", () => {
+  it("VIBECTX_LOG_ARCHIVES=0 keeps no archives, and the trail still names what was removed", () => {
     const env = { VIBECTX_LOG_ARCHIVES: "0" };
     rotateTimes(2, { env });
     expect(archives()).toEqual([]);
     expect(readActivityLog().problem).toContain("older history removed: activity-000002.json");
   });
 
-  it("PAR-1039: VIBECTX_LOG_ARCHIVES=2 keeps 2", () => {
+  it("VIBECTX_LOG_ARCHIVES=2 keeps 2", () => {
     rotateTimes(4, { env: { VIBECTX_LOG_ARCHIVES: "2" } });
     expect(archives()).toEqual(["activity-000003.json", "activity-000004.json"]);
   });
 
-  it("PAR-1039: a bad VIBECTX_LOG_ARCHIVES value prints one stderr line and keeps 5", () => {
+  it("a bad VIBECTX_LOG_ARCHIVES value prints one stderr line and keeps 5", () => {
     for (const bad of ["-1", "abc", "2.5"]) {
       rmSync(dir, { recursive: true, force: true });
       dir = realpathSync(mkdtempSync(join(tmpdir(), "vibectx-rotation-")));
@@ -351,7 +351,7 @@ describe("PAR-1039: archive retention setting", () => {
     }
   });
 
-  it("PAR-1039: a logArchives value in a config file reaches a real rotation through the CLI's startup", async () => {
+  it("a logArchives value in a config file reaches a real rotation through the CLI's startup", async () => {
     const config = join(dir, "chosen-config.json");
     writeFileSync(config, JSON.stringify({ libraries: [], logArchives: 1 }));
     configureActivityLog({});
@@ -371,13 +371,13 @@ describe("PAR-1039: archive retention setting", () => {
     expect(archives()).toEqual(["activity-000004.json"]);
   });
 
-  it("PAR-1039: the user-config key logArchives sets the number", () => {
+  it("the user-config key logArchives sets the number", () => {
     configureActivityLog({ logArchives: 1 });
     rotateTimes(3);
     expect(archives()).toEqual(["activity-000003.json"]);
   });
 
-  it("PAR-1039: a bad logArchives config value prints one stderr line and keeps 5", () => {
+  it("a bad logArchives config value prints one stderr line and keeps 5", () => {
     const warnings: string[] = [];
     configureActivityLog({ logArchives: "lots", warn: (m) => warnings.push(m) });
     rotateTimes(6, { warn: (m) => warnings.push(m) });
@@ -386,8 +386,8 @@ describe("PAR-1039: archive retention setting", () => {
   });
 });
 
-describe("PAR-1039 (F14): rotation keeps history instead of erasing it", () => {
-  it("PAR-1039 (F14.1): a corrupt live file is rotated to an archive, not erased", () => {
+describe("rotation keeps history instead of erasing it", () => {
+  it("a corrupt live file is rotated to an archive, not erased", () => {
     writeFileSync(activityLogPath(), "{ this is not json", { mode: 0o600 });
     const warnings: string[] = [];
     log(1, { warn: (m) => warnings.push(m) });
@@ -397,7 +397,7 @@ describe("PAR-1039 (F14): rotation keeps history instead of erasing it", () => {
     expect(firstLine(activityLogPath())).toMatchObject({ type: "rotation", previous: "activity-000001.json" });
   });
 
-  it("PAR-1039 (F14.1): an oversized live file is rotated to an archive, not erased", () => {
+  it("an oversized live file is rotated to an archive, not erased", () => {
     const big = `${record(0)}\n${"x".repeat(8 * 1024 * 1024 + 10)}\n`;
     writeFileSync(activityLogPath(), big, { mode: 0o600 });
     const warnings: string[] = [];
@@ -411,8 +411,8 @@ describe("PAR-1039 (F14): rotation keeps history instead of erasing it", () => {
   });
 });
 
-describe("PAR-1039: vibectx log --trail", () => {
-  it("PAR-1039: --trail lists each file with its counts, dates and a matching hash", () => {
+describe("vibectx log --trail", () => {
+  it("--trail lists each file with its counts, dates and a matching hash", () => {
     rotateTimes(2);
     const trail = readActivityTrail();
     expect(trail.files.map((f) => f.name)).toEqual(["activity.json", "activity-000002.json", "activity-000001.json"]);
@@ -421,20 +421,20 @@ describe("PAR-1039: vibectx log --trail", () => {
     expect(trail.end).toEqual({ kind: "start" });
   });
 
-  it("PAR-1039: an append that landed after rotation is reported as entries added after rotation, not tampering", () => {
+  it("an append that landed after rotation is reported as entries added after rotation, not tampering", () => {
     rotateTimes(1);
     appendFileSync(join(dir, "activity-000001.json"), lines(5000, 5002));
     expect(readActivityTrail().files[1].hash).toBe("entries added after rotation (2 lines)");
   });
 
-  it("PAR-1039: an archive changed in place is reported as a hash mismatch", () => {
+  it("an archive changed in place is reported as a hash mismatch", () => {
     rotateTimes(1);
     const archive = join(dir, "activity-000001.json");
     writeFileSync(archive, readFileSync(archive, "utf8").replace('"q7"', '"qX"'));
     expect(readActivityTrail().files[1].hash).toBe("changed since rotation (hash mismatch)");
   });
 
-  it("PAR-1039: README states rotation, retention, the trail and its limits, and no longer says the log is capped", () => {
+  it("README states rotation, retention, the trail and its limits, and no longer says the log is capped", () => {
     const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8");
     const section = readme.match(/^## Activity log: `vibectx log`\n[\s\S]*?(?=\n## )/m)?.[0] ?? "";
     expect(section).toContain("When `activity.json` holds 4,000 entries");
@@ -452,7 +452,7 @@ describe("PAR-1039: vibectx log --trail", () => {
     expect(readme).not.toContain("capped at 2,000 entries");
   });
 
-  it("PAR-1039: vibectx log --trail prints the table; --trail --json prints the trail", async () => {
+  it("vibectx log --trail prints the table; --trail --json prints the trail", async () => {
     rotateTimes(1);
     const out: string[] = [];
     const io = { stdout: (s: string) => void out.push(s), stderr: (s: string) => void out.push(s) };

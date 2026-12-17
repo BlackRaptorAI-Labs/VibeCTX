@@ -31,8 +31,8 @@ describe("isPrivateIPv4", () => {
     expect(isPrivateIPv4("999.0.0.1")).toBe(false);
   });
 
-  /** Review round 2 (security-architect B1 / code-reviewer, independently converging): missing
-   *  at least two live cloud-metadata endpoints before this. */
+  /** These ranges hold live cloud-metadata endpoints (Alibaba Cloud here, Oracle Cloud below),
+   *  so missing either one leaves a real metadata service reachable. */
   it("flags 100.64.0.0/10 (Shared Address Space / CGNAT, RFC6598) at both ends of the range, including Alibaba Cloud's real metadata endpoint", () => {
     expect(isPrivateIPv4("100.64.0.0")).toBe(true);
     expect(isPrivateIPv4("100.100.100.200")).toBe(true); // Alibaba Cloud instance-metadata endpoint
@@ -95,8 +95,8 @@ describe("isPrivateIPv6", () => {
   it("flags the boundaries around the unique-local / link-local ranges correctly (the boundary that is easy to get wrong)", () => {
     expect(isPrivateIPv6("fbff::1")).toBe(false); // just below fc00::/7
     expect(isPrivateIPv6("fe00::1")).toBe(false); // just below fe80::/10
-    // Just above fe80::/10 is 0xfec0, the deprecated site-local range: PAR-1044 (final audit L-3)
-    // refuses it too, so this boundary now answers private (see the L-3 tests below).
+    // Just above fe80::/10 is 0xfec0, the deprecated site-local range: it is
+    // refused too, so this boundary answers private (see the special-purpose range tests below).
     expect(isPrivateIPv6("fec0::1")).toBe(true);
   });
   it("flags an IPv4-mapped address whose embedded v4 is private", () => {
@@ -108,8 +108,8 @@ describe("isPrivateIPv6", () => {
     expect(isPrivateIPv6("2001:4860:4860::8888")).toBe(false); // a real public address (Google DNS)
   });
 
-  /** Review round 2 (security-architect B1 / code-reviewer, independently converging via a
-   *  brute-force reference check and the live IANA special-purpose-address registries). */
+  /** Checked against a brute-force reference implementation and the live IANA
+   *  special-purpose-address registries. */
   it("flags the deprecated IPv4-compatible form (::a.b.c.d, distinct from ::ffff:a.b.c.d) when the embedded v4 is private", () => {
     expect(isPrivateIPv6("::10.0.0.1")).toBe(true);
     expect(isPrivateIPv6("::127.0.0.1")).toBe(true);
@@ -176,7 +176,7 @@ describe("checkResolvedAddress", () => {
     }
   });
 
-  /** Review round 2 — end-to-end proof that `checkResolvedAddress` itself (not just the
+  /** End-to-end proof that `checkResolvedAddress` itself (not just the
    *  classification functions in isolation) refuses each newly-added range. */
   it("refuses a CGNAT (100.64.0.0/10) answer, an IETF-protocol-assignments (192.0.0.0/24) answer, and a NAT64-synthesized answer", async () => {
     for (const addr of [
@@ -254,26 +254,26 @@ describe("checkResolvedAddress", () => {
   });
 });
 
-describe("PAR-1044 (final audit L-3): the remaining special-purpose ranges are refused", () => {
-  it("PAR-1044 (L-3): benchmarking, multicast, reserved, broadcast and the three TEST-NET ranges are private IPv4", () => {
+describe("the remaining special-purpose ranges are refused", () => {
+  it("benchmarking, multicast, reserved, broadcast and the three TEST-NET ranges are private IPv4", () => {
     for (const address of ["198.18.0.1", "198.19.255.254", "224.0.0.1", "239.255.255.250", "240.0.0.1", "255.255.255.255", "192.0.2.10", "198.51.100.10", "203.0.113.10"]) {
       expect(isPrivateIPv4(address), address).toBe(true);
     }
   });
 
-  it("PAR-1044 (L-3): site-local, multicast and documentation IPv6 ranges are private", () => {
+  it("site-local, multicast and documentation IPv6 ranges are private", () => {
     for (const address of ["fec0::1", "feff::1", "ff02::1", "ff00::", "2001:db8::1", "2001:0db8:ffff::1"]) {
       expect(isPrivateIPv6(address), address).toBe(true);
     }
   });
 
-  it("PAR-1044 (L-3): the new IPv4 ranges are refused inside IPv4-mapped, NAT64 and 6to4 forms too", () => {
+  it("the new IPv4 ranges are refused inside IPv4-mapped, NAT64 and 6to4 forms too", () => {
     for (const address of ["::ffff:198.18.0.1", "64:ff9b::c612:1", "2002:c612:1::1", "::ffff:224.0.0.1", "::ffff:203.0.113.5"]) {
       expect(isPrivateIPv6(address), address).toBe(true);
     }
   });
 
-  it("PAR-1044 (L-3) guard: the neighbouring public addresses stay public", () => {
+  it("the neighbouring public addresses stay public", () => {
     for (const address of ["198.17.255.255", "198.20.0.1", "223.255.255.254", "192.0.3.1", "198.51.101.1", "203.0.114.1", "93.184.216.34"]) {
       expect(isPrivateIPv4(address), address).toBe(false);
     }

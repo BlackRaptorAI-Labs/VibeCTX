@@ -43,7 +43,7 @@ describe("readDoctorVerdicts", () => {
     expect(readDoctorVerdicts().size).toBe(0);
   });
 
-  it("returns an empty map for a file with a different schemaVersion shape (K1)", () => {
+  it("returns an empty map for a file with a different schemaVersion shape", () => {
     writeFileSync(doctorStorePath(), JSON.stringify({ schemaVersion: 1, verdicts: "not an array" }), "utf8");
     expect(readDoctorVerdicts().size).toBe(0);
   });
@@ -59,7 +59,7 @@ describe("readDoctorVerdicts", () => {
     writeFileSync(doctorStorePath(), JSON.stringify({ schemaVersion: DOCTOR_STORE_SCHEMA_VERSION, verdicts }), "utf8");
   }
 
-  it("K1: drops a record with an invalid kind, missing name, non-boolean healthy, or unparseable checkedAt — one bad field drops the whole record, not just that field", () => {
+  it("drops a record with an invalid kind, missing name, non-boolean healthy, or unparseable checkedAt — one bad field drops the whole record, not just that field", () => {
     seedRaw([
       { name: "ok", kind: "full-text", healthy: true, reasons: [], checkedAt: "2026-09-17T00:00:00.000Z" },
       { name: "bad-kind", kind: "made-up", healthy: true, reasons: [], checkedAt: "2026-09-17T00:00:00.000Z" },
@@ -70,29 +70,29 @@ describe("readDoctorVerdicts", () => {
     expect([...readDoctorVerdicts().keys()]).toEqual(["ok"]);
   });
 
-  it("K1: drops a record whose name is not already trim().toLowerCase()'d — a persisted \"React\" can never shadow \"react\" (mirrors resolved-store.ts's S2)", () => {
+  it("drops a record whose name is not already trim().toLowerCase()'d — a persisted \"React\" can never shadow \"react\" (mirrors resolved-store.ts)", () => {
     seedRaw([{ name: "React", kind: "full-text", healthy: true, reasons: [], checkedAt: "2026-09-17T00:00:00.000Z" }]);
     expect(readDoctorVerdicts().size).toBe(0);
   });
 
-  it("K1: drops a record whose checkedAt has an oversized fractional-seconds run — Date.parse alone is not a length backstop (security-architect S-3a)", () => {
+  it("drops a record whose checkedAt has an oversized fractional-seconds run — Date.parse alone is not a length backstop", () => {
     seedRaw([
       { name: "acme", kind: "full-text", healthy: true, reasons: [], checkedAt: `2026-09-17T00:00:00.${"1".repeat(10_000)}Z` },
     ]);
     expect(readDoctorVerdicts().size).toBe(0);
   });
 
-  it("K1: drops the WHOLE record when one reasons element is not a string, rather than filtering just that element (security-architect N-2)", () => {
+  it("drops the WHOLE record when one reasons element is not a string, rather than filtering just that element", () => {
     seedRaw([{ name: "acme", kind: "index-only", healthy: false, reasons: ["ok reason", 42], checkedAt: "2026-09-17T00:00:00.000Z" }]);
     expect(readDoctorVerdicts().size).toBe(0);
   });
 
-  it("K1: drops the whole record when the raw reasons array is absurdly long, rather than validating all of it (security-architect N-3)", () => {
+  it("drops the whole record when the raw reasons array is absurdly long, rather than validating all of it", () => {
     seedRaw([{ name: "acme", kind: "index-only", healthy: false, reasons: Array.from({ length: 5000 }, (_, i) => `r${i}`), checkedAt: "2026-09-17T00:00:00.000Z" }]);
     expect(readDoctorVerdicts().size).toBe(0);
   });
 
-  it("K1: cleans and clips reasons on read — control characters removed, over-long entries clipped, extras beyond MAX_REASONS dropped", () => {
+  it("cleans and clips reasons on read — control characters removed, over-long entries clipped, extras beyond MAX_REASONS dropped", () => {
     seedRaw([
       {
         name: "acme",
@@ -143,7 +143,7 @@ describe("saveDoctorVerdicts", () => {
     ]);
   });
 
-  it("K2: refuses to overwrite a file with a newer schemaVersion, returns false, and warns instead of throwing", () => {
+  it("refuses to overwrite a file with a newer schemaVersion, returns false, and warns instead of throwing", () => {
     mkdirSync(dir, { recursive: true });
     writeFileSync(doctorStorePath(), JSON.stringify({ schemaVersion: DOCTOR_STORE_SCHEMA_VERSION + 1, verdicts: [] }), "utf8");
     const warnings: string[] = [];
@@ -154,12 +154,12 @@ describe("saveDoctorVerdicts", () => {
     expect(raw.verdicts).toEqual([]); // untouched
   });
 
-  it("security-architect N-5: throws when a verdict does not pass its own read-side validation — the write side must produce something the read side would accept", () => {
+  it("throws when a verdict does not pass its own read-side validation — the write side must produce something the read side would accept", () => {
     expect(() => saveDoctorVerdicts([verdict({ name: "Not-Lowercase" })])).toThrow(/does not pass doctor-verdict validation/);
     expect(readDoctorVerdicts().size).toBe(0); // nothing written
   });
 
-  it("S-3b: bounds growth to MAX_DOCTOR_VERDICTS, dropping the OLDEST (by checkedAt) first, across separate saves", () => {
+  it("bounds growth to MAX_DOCTOR_VERDICTS, dropping the OLDEST (by checkedAt) first, across separate saves", () => {
     // Distinct, strictly increasing checkedAt per entry — "oldest" must be unambiguous, not
     // decided by insertion-order tie-breaking, which is not the rule this test is pinning.
     const older = Array.from({ length: MAX_DOCTOR_VERDICTS }, (_, i) =>
@@ -175,7 +175,7 @@ describe("saveDoctorVerdicts", () => {
   });
 });
 
-describe("PAR-859 — doctor.json is symlink-safe on both read and the write-side merge", () => {
+describe("doctor.json is symlink-safe on both read and the write-side merge", () => {
   it("readDoctorVerdicts refuses a symlink planted at doctor.json's own path — reads back empty, not through the link (mutation target: readDoctorVerdicts's isRegularFile guard)", () => {
     saveDoctorVerdicts([verdict()]);
     expect(readDoctorVerdicts().size).toBe(1); // the real file round-trips first
@@ -193,7 +193,7 @@ describe("PAR-859 — doctor.json is symlink-safe on both read and the write-sid
   });
 
   /**
-   * PAR-859 — `saveDoctorVerdicts` has the IDENTICAL read-merge-persist shape
+   * `saveDoctorVerdicts` has the IDENTICAL read-merge-persist shape
    * `resolved-store.ts`'s `saveResolvedEntry` has (it also calls `readDoctorVerdicts()` to merge
    * before writing back), so it gets the equivalent poisoning test: a planted verdict behind a
    * `doctor.json` symlink must never be adopted into the real file on the next save.
@@ -219,8 +219,7 @@ describe("PAR-859 — doctor.json is symlink-safe on both read and the write-sid
   });
 
   /**
-   * code-reviewer (Phase 1b review round, BLOCKING) PROVED with an executed probe that the two
-   * tests above are not the whole story: `isRegularFile`/`lstat` only inspects the LEAF
+   * The two tests above are not the whole story: `isRegularFile`/`lstat` only inspects the LEAF
    * (`doctor.json` itself). With `VIBECTX_CACHE_DIR` pointed at a symlink whose TARGET holds a
    * genuinely real, valid `doctor.json`, the leaf check never sees a symlink — `lstat` on the full
    * joined path resolves the ROOT (an intermediate component) for ordinary traversal and finds a

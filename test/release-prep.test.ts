@@ -5,14 +5,14 @@ function repoFile(name: string): string {
   return readFileSync(new URL(`../${name}`, import.meta.url), "utf8");
 }
 
-describe("PAR-1015: 0.3.0 source-release preparation", () => {
+describe("0.3.0 source-release preparation", () => {
   it("pins the assumed release version in the manifest and lockfile root", () => {
     const pkg = JSON.parse(repoFile("package.json")) as { version: string; bin: Record<string, string> };
     const lock = JSON.parse(repoFile("package-lock.json")) as {
       version: string;
       packages: { "": { version: string; bin: Record<string, string> } };
     };
-    expect(pkg.version).toBe("0.3.1");
+    expect(pkg.version).toBe("0.4.0");
     expect(lock.version).toBe(pkg.version);
     expect(lock.packages[""].version).toBe(pkg.version);
     expect(pkg.bin).toEqual({ vibectx: "dist/index.js" });
@@ -59,19 +59,7 @@ describe("PAR-1015: 0.3.0 source-release preparation", () => {
     expect(dns).toContain("separate resolution");
   });
 
-  it("records D-98 as Tom's trusted-launching-client decision, not an assumed transport control", () => {
-    const decisions = repoFile("docs/decisions.md");
-    const d98 = decisions.split("## D-98 —")[1];
-    expect(d98).toBeDefined();
-    expect(d98).toContain("decided 2026-09-24 by Tom");
-    expect(d98).toContain("PAR-1016");
-    expect(d98).toContain("launching host");
-    expect(d98).toContain("not size-capped");
-    expect(d98).toContain("VibeCTX 0.2.1");
-    expect(d98).not.toContain("ASSUMED");
-  });
-
-  it("README keeps the trusted-client inbound-size disclosure accepted in D-98", () => {
+  it("README keeps the trusted-client inbound-size disclosure", () => {
     const readme = repoFile("README.md");
     const transportLimit = readme.split("Every MCP string argument is bounded")[1]?.split("\n## Command line")[0];
     expect(transportLimit).toBeDefined();

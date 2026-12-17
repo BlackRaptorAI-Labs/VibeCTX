@@ -16,7 +16,7 @@ import {
 } from "../src/cache-evict.js";
 
 /**
- * PAR-652 item 7a — the cache size cap and its LRU eviction. Nothing here is mocked: the
+ * The cache size cap and its LRU eviction. Nothing here is mocked: the
  * documents are real files under a real temporary cache root, and "evicted" means the file
  * is gone from disk and `readCache` no longer serves it.
  */
@@ -65,8 +65,8 @@ describe("cacheCapBytes (VIBECTX_CACHE_MAX_MB)", () => {
   });
 
   /**
-   * K3 (PAR-652c). The fallback was right and silent, which is the worst pair: a mistyped
-   * variable produced a 512 MB cache indistinguishable from one the user had asked for.
+   * A fallback that is right but silent is the worst pair: a mistyped variable would produce
+   * a 512 MB cache indistinguishable from one the user had asked for.
    */
   it("says once, on stderr, that a bad value fell back — naming the value it refused", () => {
     for (const bad of ["abc", "-1", "2GB", "1e", "NaN"]) {
@@ -134,10 +134,10 @@ describe("eviction", () => {
   });
 
   /**
-   * Q1 (PAR-652c). This case used to seed oldest-first, so "least recently fetched" and "first
-   * written" and "first alphabetically" all named the same document: replacing the recency
-   * sort with insertion order left the whole file green, and only `cache-evict-perf.test.ts`
-   * caught it. The three orders are now deliberately different — `omega` is the OLDEST but is
+   * Seeding oldest-first would make "least recently fetched", "first written" and "first
+   * alphabetically" all name the same document, so replacing the recency sort with insertion
+   * order would leave the whole file green and only `cache-evict-perf.test.ts` would catch
+   * it. The three orders are deliberately different — `omega` is the OLDEST but is
    * seeded LAST and sorts LAST by path — so this file discriminates on its own.
    */
   it("evicts least-recently-fetched first, and only as many as it takes", () => {
@@ -163,9 +163,9 @@ describe("eviction", () => {
   });
 
   it("never evicts the document whose own write triggered the sweep, even when it is the oldest", () => {
-    // R3 narrowed "written in this run" to "written since the last sweep" — this is the case
-    // the protection actually exists for, and it is unchanged: a write cannot be undone by the
-    // sweep that same write triggers. Written by hand rather than through `seed` so that its
+    // The protection covers "written since the last sweep", not "written in this run" — this
+    // is the case it actually exists for: a write cannot be undone by the sweep that same
+    // write triggers. Written by hand rather than through `seed` so that its
     // `fetchedAt` is already the oldest at the moment the sweep runs (`seed` back-dates the
     // meta only after `writeCache` has returned, i.e. after the sweep).
     seed("react", "old", 4000, "2020-01-01T00:00:00.000Z");
@@ -213,12 +213,11 @@ describe("eviction", () => {
     expect(summary.stillOverCap).toBe(true); // and the cap gives way rather than the stores
   });
 
-  /** PAR-799 — the head comment's own enumeration ("index.json, resolved.json and
-   *  projects/*.json") was missing `activity.json` and `doctor.json`, both of which
-   *  `scanCache`'s generic top-level loop already counts identically to `resolved.json` — this
-   *  pins that they really are counted (and never evicted), not merely that the comment now
-   *  claims so. */
-  it("PAR-799: activity.json and doctor.json are counted toward the cap but never evicted, same as resolved.json", () => {
+  /** `activity.json` and `doctor.json` sit beside "index.json, resolved.json and
+   *  projects/*.json", and `scanCache`'s generic top-level loop counts them identically to
+   *  `resolved.json` — this pins that they really are counted (and never evicted), not merely
+   *  that a comment claims so. */
+  it("activity.json and doctor.json are counted toward the cap but never evicted, same as resolved.json", () => {
     writeFileSync(join(dir, "activity.json"), "a".repeat(3000), "utf8");
     writeFileSync(join(dir, "doctor.json"), "d".repeat(3000), "utf8");
     seed("react", "a", 1000, "2020-01-01T00:00:00.000Z");
@@ -233,7 +232,7 @@ describe("eviction", () => {
   });
 
   it("a document whose meta is unreadable sorts as oldest and goes first", () => {
-    // Same discipline as above (Q1): the corrupt one is written LAST and sorts LAST by path,
+    // Same discipline as above: the corrupt one is written LAST and sorts LAST by path,
     // so only the recency rule can pick it.
     seed("react", "beta", 4000, "2020-01-01T00:00:00.000Z");
     seed("react", "omega", 4000, "2024-01-01T00:00:00.000Z");
@@ -273,7 +272,7 @@ describe("eviction", () => {
 });
 
 /**
- * PAR-652c review R3, MEASURED by the review gate before this change: twelve 1 MiB documents
+ * MEASURED against the earlier design: twelve 1 MiB documents
  * written by ONE long-lived process against a 2 MB cap left 12,583,948 bytes on disk, zero
  * evictions and not one stderr line. Two mechanisms combined to produce that:
  *
@@ -288,7 +287,7 @@ describe("eviction", () => {
  * threshold never exceeds half the cap, so the overshoot is bounded by the cap rather than by
  * a constant chosen for a 512 MB one.
  */
-describe("a long-running process respects its cap (R3)", () => {
+describe("a long-running process respects its cap", () => {
   /** Every regular byte under the cache root — the same set the cap counts. */
   function bytesOnDisk(root: string): number {
     let total = 0;
@@ -332,8 +331,8 @@ describe("a long-running process respects its cap (R3)", () => {
     resetCacheEvictionState();
     seed("react", "a", 4000, "2020-01-01T00:00:00.000Z"); // first write of the process ⇒ sweep 1
 
-    // Squeeze the cap and write again, in the SAME process. Before R3, "a" was written by this
-    // process and was therefore unevictable for ever; now its protection ended at sweep 1.
+    // Squeeze the cap and write again, in the SAME process. With per-process protection, "a"
+    // would be unevictable for ever because this process wrote it; its protection ends at sweep 1.
     process.env.VIBECTX_CACHE_MAX_MB = String(5000 / (1024 * 1024));
     const notes: string[] = [];
     const stderr = vi.spyOn(process.stderr, "write").mockImplementation((chunk: unknown) => {
@@ -403,7 +402,7 @@ describe("doctor reports what was evicted", () => {
       libraries: [],
       healthy: 0,
       total: 0,
-      // PAR-799 — `activityLog` is always present on a real `runDoctor` report; a hand-built
+      // `activityLog` is always present on a real `runDoctor` report; a hand-built
       // one (like this test's own) must supply it too, same as `eviction` below already has to.
       activityLog: { enabled: true, exists: false, sizeBytes: null },
     };
@@ -415,13 +414,13 @@ describe("doctor reports what was evicted", () => {
     process.env.VIBECTX_CACHE_MAX_MB = String(5000 / (1024 * 1024));
     writeCache("zod", url("new"), "x".repeat(4000));
 
-    // A19/PAR-728: `formatDoctorTable` renders `report.eviction` (set once, by `runDoctor`),
+    // `formatDoctorTable` renders `report.eviction` (set once, by `runDoctor`),
     // not a live re-read of `lastEvictionSummary()` — so a report built by hand, as this test
     // does, must carry it explicitly, same as `runDoctor` itself now does.
     const text = formatDoctorTable({ ...report, eviction: lastEvictionSummary() });
     expect(text).toContain("cache: evicted 1 least-recently-fetched document(s)");
     expect(text).toContain("VIBECTX_CACHE_MAX_MB");
-    // D-71 (PAR-749, code-reviewer round 2, S1): doctor strips the on-disk directory's hash
+    // Doctor strips the on-disk directory's hash
     // suffix for display, so the table still reads "react/<slug>", not "react_<hash>/<slug>".
     expect(text).toContain(`react/${urlSlug(url("old"))}`);
     expect(text).not.toContain(libDirName("react"));
@@ -429,15 +428,15 @@ describe("doctor reports what was evicted", () => {
 });
 
 /**
- * D-46 — the cache root must be PROVEN a real directory this tool
+ * The cache root must be PROVEN a real directory this tool
  * owns before a single `rmSync` runs.
  *
- * The security gate measured the alternative: with a symlink planted in the root position,
+ * Measured without that check: with a symlink planted in the root position,
  * `enforceCacheSizeCap` walked through it and deleted `Documents/project/thesis.md` — a real
  * file it had never written. `scanCache` already refused to descend a symlinked LIBRARY
  * directory; the root itself was the one position where nothing checked.
  */
-describe("D-46: the cache root is refused unless it is a real directory", () => {
+describe("the cache root is refused unless it is a real directory", () => {
   /** A directory of real user files, shaped so eviction would treat one as a document. */
   function userFiles(): { home: string; thesis: string; notes: string } {
     const home = mkdtempSync(join(tmpdir(), "vibectx-userfiles-"));

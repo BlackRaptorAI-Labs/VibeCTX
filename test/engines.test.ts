@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import semver from "semver";
 
 /**
- * R-1/PAR-829, D-80: `package.json`'s `engines.node` is the INTERSECTION of `vite`'s and
+ * `package.json`'s `engines.node` is the INTERSECTION of `vite`'s and
  * `vitest`'s own declared ranges, hand-derived, not read from either at build time — nothing
  * else would catch either dependency narrowing its range out from under it.
  *
@@ -20,10 +20,10 @@ import semver from "semver";
  * SUBSET, checked against BOTH dependencies independently, catches that direction of drift
  * (a range that over-claims support) — using a real semver range library rather than
  * hand-rolled interval math, since `semver.subset()` handles `^`/`||`/prerelease-boundary
- * normalization correctly and a hand-written check would not (the exact class of bug this item
+ * normalization correctly and a hand-written check would not (the exact class of bug this test
  * exists to prevent, one level up). It does NOT catch the other direction: `subset` alone would
  * pass just as happily for `">=24.0.0"` alone, or any other needlessly narrow range still fully
- * inside both dependencies' bounds (code-reviewer round 4, S-2) — so the COVERAGE check below
+ * inside both dependencies' bounds — so the COVERAGE check below
  * asserts `ours` is not narrower than the true intersection either, by requiring one version
  * from each of the three known-supported bands to satisfy it.
  */

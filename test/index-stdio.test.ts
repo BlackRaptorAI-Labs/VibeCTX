@@ -12,7 +12,7 @@ import { writeCache } from "../src/cache.js";
 const require = createRequire(import.meta.url);
 
 /**
- * A10 — the one file no other test executes: `src/index.ts`, compiled to `dist/index.js`
+ * The one file no other test executes: `src/index.ts`, compiled to `dist/index.js`
  * and launched exactly as an MCP client launches it — `spawn(node, [dist/index.js])`, real
  * stdin/stdout, no `InMemoryTransport`. `test/server.test.ts` proves the tool set and the
  * autowarm/close wiring against `startServer` directly; this file proves the process wrapped
@@ -21,31 +21,30 @@ const require = createRequire(import.meta.url);
  * handshake over stdio — exiting cleanly (code 0, no signal, no stderr) within
  * `EXIT_CEILING_MS` after its stdin is closed.
  *
- * PARTIALLY CLOSED (A5, PAR-718): `process.exitCode = cliExit` at index.ts:21-22, the path
- * taken when a subcommand (`doctor`/`resolve`/`warm`/`search`) runs, was a genuine, named gap
- * through Phase 2 — neither spawn above passes a subcommand, and `test/cli.test.ts` /
- * `test/autowarm.test.ts` call `dispatchCli` in-process, never spawning `dist/index.js`. Gate
- * 3 required the `resolve` and `search` subcommands specifically, against a REAL read-only
+ * PARTIALLY COVERED: `process.exitCode = cliExit` at index.ts:21-22, the path
+ * taken when a subcommand (`doctor`/`resolve`/`warm`/`search`) runs — neither spawn above
+ * passes a subcommand, and `test/cli.test.ts` /
+ * `test/autowarm.test.ts` call `dispatchCli` in-process, never spawning `dist/index.js`. The
+ * `resolve` and `search` subcommands must be proven against a REAL read-only
  * cache directory, "so an unhandled rejection cannot hide behind an in-process test" — the
- * describe block below closes that much (a real spawn, real subcommand args, a real chmod'd
+ * describe block below covers that much (a real spawn, real subcommand args, a real chmod'd
  * directory) via `search`, the network-free half; `resolve`'s equivalent is proven at the
- * in-process level instead (`test/cli.test.ts`'s "A5 (PAR-718)" test), because a spawned child
- * cannot see this file's own `vi.stubGlobal("fetch")` and a real-network spawn test does not
- * belong in the required CI job — see the round-2 note on the describe block below for the
- * full reasoning. `doctor` and `warm` still take the untested path (still index.ts:21-22,
- * still only reachable through this exact wiring) — not required by A5, not claimed here.
+ * in-process level instead (`test/cli.test.ts`'s read-only-directory `resolve` test), because a
+ * spawned child cannot see this file's own `vi.stubGlobal("fetch")` and a real-network spawn
+ * test does not belong in the required CI job — see the note on the describe block below for
+ * the full reasoning. `doctor` and `warm` still take the untested path (still index.ts:21-22,
+ * still only reachable through this exact wiring) — not claimed here.
  *
  * `index.ts:21-22`'s ASSIGNMENT specifically (not just "search runs and prints something"):
  * a code-0 spawn alone cannot prove `process.exitCode = cliExit` actually carries a NON-zero
  * code out of a real process — 0 is Node's own default, so a no-op in that line's place would
- * leave a code-0-only test green too (test-auditor, A5 round 2). The describe block below
+ * leave a code-0-only test green too. The describe block below
  * therefore pins BOTH a success (0) and a usage-error (2) spawn of the same subcommand, the
  * second network-free and requiring no seeded cache — a mutant that drops the assignment
  * turns the second one red without changing the first.
  *
- * What this file does NOT prove, corrected after a round-2 review caught the claim below being
- * false (mutation-tested: deleting index.ts:46 entirely and rebuilding still leaves THIS FILE
- * green): it does NOT prove `process.stdin.once("end", …)` at index.ts:46 specifically fires.
+ * What this file does NOT prove (mutation-tested: deleting index.ts:46 entirely and
+ * rebuilding still leaves THIS FILE green): it does NOT prove `process.stdin.once("end", …)` at index.ts:46 specifically fires.
  * Every test here runs with `VIBECTX_NO_AUTOWARM=1`, so `autowarmStatus().inFlight.size` is
  * always 0 and index.ts:46's handler is never the thing keeping the event loop open — nothing
  * is. When stdin ends, Node's own event loop drains and the child exits on its own, with or
@@ -54,7 +53,7 @@ const require = createRequire(import.meta.url);
  * network (`src/link-policy.ts` blocks loopback/private hosts on the normal fetch path), which
  * is a `src/` change out of this file's scope.
  *
- * Round-4 review mutation-tested the line's DELETION suite-wide (not just this file): deleting
+ * The line's DELETION was mutation-tested suite-wide (not just this file): deleting
  * index.ts:46 entirely, rebuilding, and running the FULL suite gives `1 failed | 1060 passed` —
  * `test/autowarm.test.ts:248` carries a source tripwire that regex-matches this exact line's
  * text (`expect(index).toMatch(/process\.stdin\.once\("end", ...\)/)`), so the line's PRESENCE
@@ -68,10 +67,10 @@ const require = createRequire(import.meta.url);
  * by this file; index.ts:46's handler being deleted would not be caught by this file alone, but
  * is caught by the suite as a whole via the tripwire above.
  *
- * Requires `dist/index.js`, built fresh by the `beforeAll` below. This is necessary because
- * CI's own `.github/workflows/ci.yml` runs `npm test` before `npm run build`, so on a clean
- * checkout `dist/` does not exist yet when this file runs; `dist/` is also gitignored, so
- * nothing here can assume a prior manual build either. The `beforeAll` builds unconditionally
+ * Requires `dist/index.js`, built fresh by the `beforeAll` below. CI builds before its full
+ * suite so package-content tests see the compiled tree, but this file can also run alone
+ * in a clean checkout. `dist/` is gitignored, so it cannot assume a prior manual build.
+ * The `beforeAll` builds unconditionally
  * (not just when `dist/index.js` is missing) so a stale local `dist/` — built from an older
  * `src/` — can never produce a false-positive pass.
  *
@@ -88,7 +87,7 @@ const REPO_ROOT = fileURLToPath(new URL("..", import.meta.url));
 const DIST_INDEX = fileURLToPath(new URL("../dist/index.js", import.meta.url));
 
 beforeAll(() => {
-  // Budget generously: the reviewer measured ~1 s locally, but a cold/loaded CI runner (fresh
+  // Budget generously: the build measured ~1 s locally, but a cold/loaded CI runner (fresh
   // `npm ci`, no TS build cache, shared CPU) can be much slower — this is not a hot path.
   //
   // Invokes `tsc` directly (matching `package.json`'s `"build": "tsc"`) rather than
@@ -102,7 +101,7 @@ beforeAll(() => {
  *  in flight in these tests (`VIBECTX_NO_AUTOWARM=1`), so the 100 ms grace timer itself is
  *  never armed and a real exit lands in single-digit milliseconds — [MEASURED] 2-6 ms across
  *  30 repeated runs idle on the machine this was authored on. This ceiling is 3x
- *  CLOSE_GRACE_MS. Round-3 review measured it under load rather than idle: p50 7 ms, p95
+ *  CLOSE_GRACE_MS. Measured under load rather than idle: p50 7 ms, p95
  *  49 ms, max 71 ms under 3x-core CPU oversubscription — a real loaded margin of ~4.2x, not
  *  the 75-100x an idle-only measurement would suggest. The bound still held (0 of 200 samples
  *  over ceiling) at that margin; see the assertion's own [MEASURED] print for what actually
@@ -244,7 +243,7 @@ async function cleanupSandbox(): Promise<void> {
 afterEach(cleanupSandbox);
 
 /** Isolated HOME / XDG-less / cache dirs and a cwd with neither `.git` nor a config file
- *  above it (Q1, as in test/cli.test.ts) — so config discovery lands on "shipped defaults"
+ *  above it (as in test/cli.test.ts) — so config discovery lands on "shipped defaults"
  *  regardless of what is on the machine actually running the suite, and the autowarm never
  *  reaches the network (`VIBECTX_NO_AUTOWARM=1`). */
 function sandboxEnv(extra: Record<string, string> = {}): NodeJS.ProcessEnv {
@@ -261,16 +260,16 @@ function sandboxEnv(extra: Record<string, string> = {}): NodeJS.ProcessEnv {
   };
 }
 
-describe("spawn(node, [dist/index.js]) — the real stdio process (A10)", () => {
+describe("spawn(node, [dist/index.js]) — the real stdio process", () => {
   it(
-    "answers tools/list with the 8 registered tools, then exits promptly and cleanly when stdin ends",
+    "answers tools/list with the 9 registered tools, then exits promptly and cleanly when stdin ends",
     async () => {
       const env = sandboxEnv();
       const child = spawn(process.execPath, [DIST_INDEX], { cwd, env, stdio: ["pipe", "pipe", "pipe"] });
       liveChild = child;
       const io = frame(child);
 
-      io.send({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "a10-probe", version: "0" } } });
+      io.send({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "stdio-probe", version: "0" } } });
       const initResponse = await io.nextMessage();
       expect(initResponse.id).toBe(1);
       expect(initResponse.error).toBeUndefined();
@@ -282,7 +281,7 @@ describe("spawn(node, [dist/index.js]) — the real stdio process (A10)", () => 
       expect(toolsResponse.id).toBe(2);
       expect(toolsResponse.error).toBeUndefined();
       const tools = (toolsResponse.result as { tools: { name: string }[] }).tools.map((t) => t.name).sort();
-      expect(tools).toEqual(["doctor", "get_docs", "list_libraries", "refresh", "report_bug", "resolve_library", "search", "warm_project"]);
+      expect(tools).toEqual(["doctor", "get_docs", "list_documents", "list_libraries", "refresh", "report_bug", "resolve_library", "search", "warm_project"]);
 
       // Ending the REAL child's REAL stdin and observing a clean, prompt exit — nothing here
       // sends a signal. NOT proof that index.ts:46's "end" handler specifically fired: with
@@ -301,7 +300,7 @@ describe("spawn(node, [dist/index.js]) — the real stdio process (A10)", () => 
       child.stdin.end();
       const { code, signal } = await exited;
       const exitElapsedMs = Date.now() - closeStart;
-      console.log(`[A10 MEASURED] exit ${exitElapsedMs} ms after stdin.end() (CLOSE_GRACE_MS mirror: 100 ms, ceiling: ${EXIT_CEILING_MS} ms)`);
+      console.log(`[MEASURED] exit ${exitElapsedMs} ms after stdin.end() (CLOSE_GRACE_MS mirror: 100 ms, ceiling: ${EXIT_CEILING_MS} ms)`);
 
       // A clean shutdown: no signal (nothing here killed it — index.ts's own "end" handler and
       // event-loop drain did), exit code 0, and no stderr noise.
@@ -362,7 +361,7 @@ function spawnCli(
   });
 }
 
-it("PAR-1009: a real non-TTY bug-report command cannot generate an issue link", async () => {
+it("a real non-TTY bug-report command cannot generate an issue link", async () => {
   const env = sandboxEnv();
   const child = spawn(process.execPath, [DIST_INDEX, "report-bug", "--operation", "get_docs", "--where", "network", "--error-class", "NetworkError"], { cwd, env, stdio: ["pipe", "pipe", "pipe"] });
   liveChild = child;
@@ -379,37 +378,35 @@ it("PAR-1009: a real non-TTY bug-report command cannot generate an issue link", 
 });
 
 /**
- * A5 (PAR-718) — Gate 3: "vibectx search and vibectx resolve exit ... one line, no stack
- * trace ... verified through the Phase 1 spawn harness, so an unhandled rejection cannot hide
+ * Requirement: "vibectx search and vibectx resolve exit ... one line, no stack
+ * trace ... verified through the spawn harness, so an unhandled rejection cannot hide
  * behind an in-process test." A real spawned process, a real chmod'd read-only directory, not
- * a mocked failure — closing `index.ts:21-22`'s `process.exitCode = cliExit`, the one path
- * A10's own header names as untested by any spawn in this file (search, chosen over resolve:
- * see the round-2 review note below).
+ * a mocked failure — covering `index.ts:21-22`'s `process.exitCode = cliExit`, the one path
+ * the file header names as untested by any other spawn in this file (search, chosen over
+ * resolve: see the note below).
  *
- * MEASURED (not the plan's original guess): `search` does not reach Gate 3's literal "exit 2"
- * — `search-index.ts`'s pre-existing `writeIndex` guard catches the disk failure BEFORE it
- * would reach `runSearchCli`'s own defensive try/catch (added by this item, as belt-and-braces
+ * MEASURED: `search` does not reach a literal "exit 2"
+ * — `search-index.ts`'s `writeIndex` guard catches the disk failure BEFORE it
+ * would reach `runSearchCli`'s own defensive try/catch (belt-and-braces
  * for any OTHER error class), so the command reports a real outcome (0) instead of falling
- * back to a generic "something broke, exit 2". Better than the plan anticipated, not a
+ * back to a generic "something broke, exit 2". That is not a
  * shortfall: the actual property under test — no crash, no stack trace, one honest line —
- * holds, and is what this test pins. `resolve`'s equivalent (`resolvePackage`'s own new
+ * holds, and is what this test pins. `resolve`'s equivalent (`resolvePackage`'s own
  * guard, also exit 0) is proven in-process against the same kind of real read-only directory
- * at `test/cli.test.ts`'s "A5 (PAR-718)" test — not here (see below for why).
+ * at `test/cli.test.ts`'s read-only-directory `resolve` test — not here (see below for why).
  *
- * ROUND-2 REVIEW NOTE (code-reviewer and test-auditor, independently): this describe block
- * originally also spawned `resolve` against a real, previously-uncached package, which
- * genuinely requires real network — `resolvePackage` hardcodes `registry.npmjs.org` with no
- * injection seam, and a spawned child cannot see the parent test's `vi.stubGlobal("fetch")`.
- * That test was the only real-network-dependent test in this ~1130-test suite, and both
- * reviewers were right to flag it: `.github/workflows/ci.yml` runs `npm test` on every PR and
+ * WHY NO SPAWNED `resolve` TEST: spawning `resolve` against a real, previously-uncached
+ * package genuinely requires real network — `resolvePackage` hardcodes `registry.npmjs.org`
+ * with no injection seam, and a spawned child cannot see the parent test's
+ * `vi.stubGlobal("fetch")`. `.github/workflows/ci.yml` runs `npm test` on every PR and
  * push, and a test that
- * can fail on a bad DNS lookup or a rate limit is not a fair tripwire. REMOVED rather than
+ * can fail on a bad DNS lookup or a rate limit is not a fair tripwire. Left out rather than
  * gated permanently off behind an env flag that nothing sets by default (CI included) — a
- * flag nobody flips proves nothing an outright removal doesn't already say honestly, and the
+ * flag nobody flips proves nothing an outright omission doesn't already say honestly, and the
  * resolve-specific real-directory proof still exists at the in-process level in
  * `test/cli.test.ts`, just not as a spawned OS process.
  */
-describe("spawn(node, [dist/index.js, subcommand]) — real read-only cache directory (A5, PAR-718)", () => {
+describe("spawn(node, [dist/index.js, subcommand]) — real read-only cache directory", () => {
   it(
     "search: never throws — answers by tokenizing at query time instead of rebuilding the index (no network)",
     async () => {
@@ -457,13 +454,13 @@ describe("spawn(node, [dist/index.js, subcommand]) — real read-only cache dire
 });
 
 /**
- * PAR-780 — "tested through the spawn harness": `--help`/`-h` must exit 0 from a REAL spawned
- * process (the A10 describe block above already proves `process.exitCode = cliExit` carries a
- * non-default 0 vs. the search-usage-error 2; the property specific to this item is that help
+ * "Tested through the spawn harness": `--help`/`-h` must exit 0 from a REAL spawned
+ * process (the subcommand describe block above already proves `process.exitCode = cliExit`
+ * carries a 0 vs. the search-usage-error 2; the property specific to this block is that help
  * printed something and exited 0 without ever reaching the MCP transport or a config lookup —
  * no seeded cache, no config file, in an isolated sandbox with no `.git` above it).
  */
-describe("spawn(node, [dist/index.js, --help]) — real process (PAR-780)", () => {
+describe("spawn(node, [dist/index.js, --help]) — real process", () => {
   it("vibectx --help and vibectx -h print usage on stdout and exit 0, with nothing on stderr", async () => {
     for (const flag of ["--help", "-h"]) {
       const env = sandboxEnv();
@@ -502,7 +499,7 @@ describe("spawn(node, [dist/index.js, --help]) — real process (PAR-780)", () =
 });
 
 
-it("PAR-1045: test-owned stdio temporary directories are removed across repeated environment frames", async () => {
+it("test-owned stdio temporary directories are removed across repeated environment frames", async () => {
   const first = sandboxEnv(); const firstCwd = cwd!;
   const second = sandboxEnv(); const secondCwd = cwd!;
   const paths = [firstCwd, first.HOME!, first.VIBECTX_CACHE_DIR!, secondCwd, second.HOME!, second.VIBECTX_CACHE_DIR!];
@@ -510,7 +507,7 @@ it("PAR-1045: test-owned stdio temporary directories are removed across repeated
   await cleanupSandbox(); expect(paths.filter((path) => existsSync(path))).toEqual([]);
 });
 
-it("PAR-1044 I-29: a trailing --config with no file path is refused with one stderr line and exit 2, not a silent start", async () => {
+it("a trailing --config with no file path is refused with one stderr line and exit 2, not a silent start", async () => {
   for (const args of [["--config"], ["--config", "--verbose"]]) {
     const env = sandboxEnv();
     const { code, signal, stdout, stderr } = await spawnCli(args, env);

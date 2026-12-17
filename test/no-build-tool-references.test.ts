@@ -7,7 +7,7 @@ const root = fileURLToPath(new URL("../", import.meta.url));
 const self = "test/no-build-tool-references.test.ts";
 const sdkProduct = /platform\.openai|docs\.anthropic|platform\.claude|anthropic-sdk|@anthropic-ai|\bopenai\b|\banthropic\b/i;
 
-// Each exception is one named shipping file and one line shape from the product Keep list.
+// Each exception is one named shipping file and one line shape the product legitimately ships.
 const allowed: ReadonlyArray<{ path: string; line: RegExp }> = [
   ...[
     "src/registry.ts",
@@ -16,13 +16,14 @@ const allowed: ReadonlyArray<{ path: string; line: RegExp }> = [
     "test/registry.test.ts",
     "test/fetcher.test.ts",
     "README.md",
-    "docs/decisions.md",
-    "docs/eval/2026-09-06-par-658.md",
-    "docs/eval/2026-09-20-par-827.md",
+    "docs/eval/2026-09-06-retrieval-eval.md",
+    "docs/eval/2026-09-20-retrieval-eval.md",
     "docs/eval/probe-gold.json",
   ].map((path) => ({ path, line: sdkProduct })),
-  { path: "README.md", line: /Claude Code|^claude mcp add/ },
-  { path: "test/c3-install-acceptance.test.ts", line: /Claude Code|claude mcp add/ },
+  { path: "README.md", line: /Claude Code|^claude mcp add|^claude mcp remove vibectx$/ },
+  { path: "test/install-acceptance.test.ts", line: /Claude Code|claude mcp add|"claude mcp remove vibectx",$/ },
+  // The release entry names the client; any other scanned word on the same line still fails.
+  { path: "CHANGELOG.md", line: /^(?:(?!claude|codex|anthropic|openai|authored-by).|Claude Code)*$/i },
   { path: "src/bug-report.ts", line: /app: \["Claude", "ChatGPT", "Codex"/ },
   { path: "test/fetcher.test.ts", line: /expect\(doc\?\.content\)\.toBe\("# Claude docs"\)/ },
   { path: "package.json", line: /^\s*"claude",?\s*$/ },
@@ -31,7 +32,7 @@ const allowed: ReadonlyArray<{ path: string; line: RegExp }> = [
 describe("public tracked-tree scrub", () => {
   it("contains no build-tool attribution, real local path, or internal tracked note", () => {
     const files = execFileSync("git", ["ls-files", "-z"], { cwd: root, encoding: "utf8" })
-      .split("\0").filter(Boolean).filter((path) => path !== "package-lock.json" && path !== self);
+      .split("\0").filter(Boolean).filter((path) => path !== "package-lock.json" && path !== self && !path.startsWith("internal/"));
     const failures: string[] = [];
     for (const path of files) {
       if (path.startsWith(".vibectx-plan/") || path.startsWith(".claude/") || path === "CLAUDE.md") {
@@ -102,144 +103,28 @@ const retainedCreditLines: ReadonlyArray<readonly [string, string]> = [
     "MIT \u00a9 2026 \u0054om Hanks / BlackRaptorAI"
   ],
   [
-    "docs/decisions.md",
-    "## \u0044-57 \u2013 \u0044-67 \u2014 decided 2026-09-10 by \u0054om"
-  ],
-  [
-    "docs/decisions.md",
-    "## \u0044-68 \u2014 decided 2026-09-11 by \u0054om"
-  ],
-  [
-    "docs/decisions.md",
-    "## \u0044-69 \u2014 decided 2026-09-15 by \u0054om"
-  ],
-  [
-    "docs/decisions.md",
-    "## \u0044-70 \u2014 decided 2026-09-17 by \u0054om"
-  ],
-  [
-    "docs/decisions.md",
-    "## \u0044-71 \u2014 decided 2026-09-17 by \u0054om"
-  ],
-  [
-    "docs/decisions.md",
-    "22.0.0\u201322.11.x, versions `vite`'s own range excludes. \u0054om's decision (2026-09-17): a field"
-  ],
-  [
-    "docs/decisions.md",
-    "**The diagnostic \u0054om asked for, before anything was changed:** run `npm test` after the"
-  ],
-  [
-    "docs/decisions.md",
-    "anywhere in the tree to reuse, and \u0054om's own instruction was explicit: approximating this by"
-  ],
-  [
-    "docs/decisions.md",
-    "\u0054om's"
-  ],
-  [
-    "docs/decisions.md",
-    "env-configured root; the DEFAULT root is auto-tightened, per a gate decision \u0054om recorded after"
-  ],
-  [
-    "docs/decisions.md",
-    "PAR-862 Low) plus the auto-tighten gate decision below, landed together per \u0054om's own framing at"
-  ],
-  [
-    "docs/decisions.md",
-    "**Gate decision (\u0054om, 2026-09-18) \u2014 amends \u0044-84.** \u0044-84 recorded, for EVERY pre-existing loose"
-  ],
-  [
-    "docs/decisions.md",
-    "not an oversight.\" That blanket claim is now narrower, by \u0054om's own ruling recorded in Linear on"
-  ],
-  [
-    "docs/decisions.md",
-    "documented limitation instead of closing it. \u0054om's decision, taken at the Phase 3 gate."
-  ],
-  [
-    "docs/decisions.md",
-    "- **\u0044-89a \u2014 \u0054om's decision (2026-09-19), recorded explicitly, not implied.** `allowInternalHosts`"
-  ],
-  [
-    "docs/decisions.md",
-    "`test/fetcher.test.ts` now exercise those paths under the \u0044-89a decision. \u0054om's"
-  ],
-  [
-    "docs/decisions.md",
-    "redirect. \u0054om chose the wider scope for that narrower, but real, case: an operator who sets"
-  ],
-  [
-    "docs/decisions.md",
-    "## \u0044-96 \u2014 decided 2026-09-23 by \u0054om, PAR-990 / C1"
-  ],
-  [
-    "docs/decisions.md",
-    "is opt-in and documented. This is \u0054om's decision, not an ASSUMED release choice."
-  ],
-  [
-    "docs/decisions.md",
-    "## \u0044-97 \u2014 decided 2026-09-23 by \u0054om, PAR-1002 / C4"
-  ],
-  [
-    "docs/decisions.md",
-    "**ASSUMED implementation details, \u0054om to confirm:** elicitation timeout is 120,000 ms for a"
-  ],
-  [
-    "docs/decisions.md",
-    "assumptions are not attributed to \u0054om's decided Option B+."
-  ],
-  [
-    "docs/decisions.md",
-    "## \u0044-98 \u2014 decided 2026-09-24 by \u0054om, PAR-1016 / Phase D"
-  ],
-  [
-    "docs/decisions.md",
-    "transport denial-of-service boundary. \u0054om accepts this disclosed limit for 0.3.0, conditioned on"
-  ],
-  [
-    "docs/decisions.md",
-    "## \u0044-99 \u2014 decided 2026-09-24 by \u0054om"
-  ],
-  [
-    "docs/decisions.md",
-    "## \u0044-NEXT \u2014 decided 2026-09-24 by \u0054om, PAR-1040 (amends \u0044-97)"
-  ],
-  [
-    "docs/decisions.md",
-    "Tool calls follow \u0044-97 (a) and (b) unchanged.** Confirmed by \u0054om on 2026-09-26 (plan review"
-  ],
-  [
-    "docs/decisions.md",
-    "## \u0044-NEXT \u2014 decided 2026-09-24 by \u0054om, PAR-1039 (amends B-24)"
-  ],
-  [
-    "docs/decisions.md",
-    "**The activity log rotates with a linked trail instead of erasing history.** Re-confirmed by \u0054om"
+    "docs/known-limitations.md",
+    "| B-02 | A symlink to a regular project config is followed. | `src/config.ts` | \u0054om chose to keep this for linked monorepos and dotfiles. | Accepted behavior | Treat project write access as config-authoring access; review cloned configs. |"
   ],
   [
     "docs/known-limitations.md",
-    "| B-02 | A symlink to a regular project config is followed. | \u0044-15; `src/config.ts` | \u0054om chose to keep this for linked monorepos and dotfiles. | Accepted behavior | Treat project write access as config-authoring access; review cloned configs. |"
+    "| B-04 | Cache migration and followed-page cleanup retain synchronous check-then-act windows. | `src/cache.ts` | Descriptor-pinned reads and canonical-root checks close broader escapes; \u0054om accepted the remaining migration/cleanup boundary. B-06 separately covers the configured-root race. | Accepted behavior | Restrict writes to cache ancestors; these operations are not a fully atomic filesystem boundary. |"
   ],
   [
     "docs/known-limitations.md",
-    "| B-04 | Cache migration and followed-page cleanup retain synchronous check-then-act windows. | \u0044-83/\u0044-85; `src/cache.ts` | Descriptor-pinned reads and canonical-root checks close broader escapes; \u0054om accepted the remaining migration/cleanup boundary. \u0044-95 separately covers the configured-root race. | Accepted behavior | Restrict writes to cache ancestors; these operations are not a fully atomic filesystem boundary. |"
+    "| B-14 | A full refresh has a deadline per library rather than one overall deadline. | `src/refresh.ts` | \u0054om accepted approximately 1,800 seconds for 30 libraries rather than a half-updated cache. | Accepted behavior | Refresh one library at a time when latency matters. |"
   ],
   [
     "docs/known-limitations.md",
-    "| B-14 | A full refresh has a deadline per library rather than one overall deadline. | \u0044-89c; `src/refresh.ts` | \u0054om accepted approximately 1,800 seconds for 30 libraries rather than a half-updated cache. | Accepted behavior | Refresh one library at a time when latency matters. |"
+    "| B-16 | One URL can share a cache entry across response representations. | Owner decision; `readCache` in `src/cache.ts` | The cache key has no `Accept` discriminator. \u0054om's separate-project decision places representation-aware keys in VibeCTX 2.0, deferred-by-decision. | Deferred behavior | Avoid a configured endpoint whose response varies by request role or headers. |"
   ],
   [
     "docs/known-limitations.md",
-    "| B-16 | One URL can share a cache entry across response representations. | \u0044-90j | The cache key has no `Accept` discriminator. \u0054om's separate-project decision places representation-aware keys in VibeCTX 2.0, deferred-by-decision. | Deferred behavior | Avoid a configured endpoint whose response varies by request role or headers. |"
+    "| B-23 | Authenticated docs and custom request headers are unsupported. | `src/retrieval.ts` | \u0054om chose public docs only for this release. | Accepted behavior | Use public endpoints; do not put credentials in documentation URLs. |"
   ],
   [
     "docs/known-limitations.md",
-    "| B-23 | Authenticated docs and custom request headers are unsupported. | \u0044-90j; `src/retrieval.ts` | \u0054om chose public docs only for this release. | Accepted behavior | Use public endpoints; do not put credentials in documentation URLs. |"
-  ],
-  [
-    "docs/known-limitations.md",
-    "| B-25 | Cache migration and followed-page cleanup retain synchronous check-then-act windows. | \u0044-83/\u0044-85; `src/cache.ts` | \u0054om accepted the remaining migration/cleanup boundary; \u0044-95 separately covers the configured-root race. | Accepted behavior | Restrict parent-directory writes: this is the migration/cleanup boundary, not broad cache-root exposure. |"
+    "| B-25 | Cache migration and followed-page cleanup retain synchronous check-then-act windows. | `src/cache.ts` | \u0054om accepted the remaining migration/cleanup boundary; B-06 separately covers the configured-root race. | Accepted behavior | Restrict parent-directory writes: this is the migration/cleanup boundary, not broad cache-root exposure. |"
   ],
   [
     "docs/known-limitations.md",
@@ -251,7 +136,7 @@ const retainedCreditLines: ReadonlyArray<readonly [string, string]> = [
   ],
   [
     "docs/known-limitations.md",
-    "memoization retains its VibeCTX 0.2.1 deferral. \u0054om's separate-project direction remains unchanged."
+    "memoization stays deferred, as decided before 0.3.0. \u0054om's separate-project direction remains unchanged."
   ],
   [
     "docs/known-limitations.md",
@@ -263,7 +148,7 @@ const retainedCreditLines: ReadonlyArray<readonly [string, string]> = [
   ],
   [
     "src/activity-log.ts",
-    "* PAR-1039 ROTATION WITH A LINKED TRAIL (\u0054om, 2026-09-24; amends B-24): once the live file holds"
+    "* ROTATION WITH A LINKED TRAIL (\u0054om, 2026-09-24; amends B-24): once the live file holds"
   ],
   [
     "src/activity-log.ts",
@@ -271,19 +156,19 @@ const retainedCreditLines: ReadonlyArray<readonly [string, string]> = [
   ],
   [
     "src/address-policy.ts",
-    "/** PAR-851 (\u0054om's decision, docs/decisions.md) \u2014 a private/loopback/link-local/unique-local"
+    "/** \u0054om's decision \u2014 a private/loopback/link-local/unique-local"
   ],
   [
     "src/cache.ts",
-    "/** Gate decision (\u0054om, PAR-805/PAR-859, 2026-09-18, recorded as an amendment to \u0044-84 in"
+    "/** Gate decision (decided by \u0054om, 2026-09-18): true only when the cache root about to be"
   ],
   [
     "src/cache.ts",
-    "* PRE-EXISTING UNSAFE ROOT, THE DEFAULT ROOT SPECIFICALLY \u2014 GATE DECISION, AMENDING \u0044-84 (\u0054om,"
+    "* PRE-EXISTING UNSAFE ROOT, THE DEFAULT ROOT SPECIFICALLY \u2014 GATE DECISION (decided by \u0054om,"
   ],
   [
     "src/cache.ts",
-    "// Gate decision, amending \u0044-84 (\u0054om, PAR-805/PAR-859, 2026-09-18) \u2014 see this function's"
+    "// Gate decision (decided by \u0054om, 2026-09-18) \u2014 see this function's"
   ],
   [
     "src/config.ts",
@@ -291,27 +176,27 @@ const retainedCreditLines: ReadonlyArray<readonly [string, string]> = [
   ],
   [
     "src/fetcher.ts",
-    "/** PAR-851 (\u0054om's decision, docs/decisions.md) \u2014 when true, a resolved address that is private,"
+    "/** (\u0054om's decision) \u2014 when true, a resolved address that is private,"
   ],
   [
     "src/fetcher.ts",
-    "// PAR-851 (\u0054om's decision) \u2014 this entry's own opt-in covers its primary fetch and every"
+    "// (\u0054om's decision) \u2014 this entry's own opt-in covers its primary fetch and every"
   ],
   [
     "src/fetcher.ts",
-    "// PAR-851 (\u0054om's decision) \u2014 a link followed from an opted-in entry's own document is"
+    "// (\u0054om's decision) \u2014 a link followed from an opted-in entry's own document is"
   ],
   [
     "src/limits.ts",
-    "/** PAR-1039 (\u0054om, 2026-09-24; amends B-24) \u2014 the live `activity.json` is renamed to a"
+    "/** (\u0054om, 2026-09-24; amends B-24) \u2014 the live `activity.json` is renamed to a"
   ],
   [
     "src/link-policy.ts",
-    "/** PAR-851 (\u0054om's decision, docs/decisions.md) \u2014 carried through from the owning entry's own"
+    "/** \u0054om's decision \u2014 carried through from the owning entry's own"
   ],
   [
     "src/link-policy.ts",
-    "* flag's now-widened scope (PAR-851, \u0054om's decision, docs/decisions.md \u0044-89a): this entry's own"
+    "* flag's scope (\u0054om's decision): this entry's own"
   ],
   [
     "src/registry.ts",
@@ -319,7 +204,7 @@ const retainedCreditLines: ReadonlyArray<readonly [string, string]> = [
   ],
   [
     "src/search.ts",
-    "* before cache reads, resolution or network work (PAR-1042, decided by \u0054om)."
+    "* before cache reads, resolution or network work (decided by \u0054om)."
   ],
   [
     "test/activity-log-rotation.test.ts",
@@ -362,40 +247,24 @@ const retainedCreditLines: ReadonlyArray<readonly [string, string]> = [
     "\"MIT \u00a9 2026 \u0054om Hanks / BlackRaptorAI. By contributing you agree your contribution is licensed\","
   ],
   [
-    "test/c1-decision-record.test.ts",
-    "it(\"records \u0054om's path-preserving privacy scope, not an ASSUMED decision\", () => {"
-  ],
-  [
-    "test/c1-decision-record.test.ts",
-    "expect(record).toContain(\"\u0044-96 \u2014 decided 2026-09-23 by \u0054om, PAR-990 / C1\");"
+    "test/cache-root.test.ts",
+    "* Gate decision (\u0054om, 2026-09-18): a pre-existing DEFAULT root (`~/.vibectx`, reached only when"
   ],
   [
     "test/cache-root.test.ts",
-    "* Gate decision (\u0054om, PAR-805/PAR-859, 2026-09-18, amending \u0044-84) \u2014 recorded verbatim in"
-  ],
-  [
-    "test/cache-root.test.ts",
-    "describe(\"Gate decision (\u0054om, PAR-805/PAR-859, 2026-09-18) \u2014 the DEFAULT cache root is auto-tightened when found looser than 0700\", () => {"
+    "describe(\"Gate decision (\u0054om, 2026-09-18) \u2014 the DEFAULT cache root is auto-tightened when found looser than 0700\", () => {"
   ],
   [
     "test/fetcher.test.ts",
-    "describe(\"\u0054om's extension (docs/decisions.md): allowInternalHosts covers this entry's redirect hops and its own followed links\", () => {"
+    "describe(\"\u0054om's extension: allowInternalHosts covers this entry's redirect hops and its own followed links\", () => {"
   ],
   [
-    "test/par1036-public-record.test.ts",
+    "test/public-record.test.ts",
     "expect(read(\"README.md\")).toContain(\"\u0054om's eight\");"
   ],
   [
-    "test/par1036-public-record.test.ts",
+    "test/public-record.test.ts",
     "expect(read(\".github/workflows/ci.yml\")).toContain(\"\u0054om's decision\");"
-  ],
-  [
-    "test/release-prep.test.ts",
-    "it(\"records \u0044-98 as \u0054om's trusted-launching-client decision, not an assumed transport control\", () => {"
-  ],
-  [
-    "test/release-prep.test.ts",
-    "expect(d98).toContain(\"decided 2026-09-24 by \u0054om\");"
   ],
   [
     "test/residual-register.test.ts",
@@ -407,11 +276,11 @@ const retainedCreditLines: ReadonlyArray<readonly [string, string]> = [
   ],
   [
     "test/residual-register.test.ts",
-    "expect(cells(\"B-04\")[3]).toBe(\"Descriptor-pinned reads and canonical-root checks close broader escapes; \u0054om accepted the remaining migration/cleanup boundary. \u0044-95 separately covers the configured-root race.\");"
+    "expect(cells(\"B-04\")[3]).toBe(\"Descriptor-pinned reads and canonical-root checks close broader escapes; \u0054om accepted the remaining migration/cleanup boundary. B-06 separately covers the configured-root race.\");"
   ],
   [
     "test/residual-register.test.ts",
-    "\"\u0054om accepted the remaining migration/cleanup boundary; \u0044-95 separately covers the configured-root race.\","
+    "\"\u0054om accepted the remaining migration/cleanup boundary; B-06 separately covers the configured-root race.\","
   ],
   [
     "test/residual-register.test.ts",
@@ -419,15 +288,14 @@ const retainedCreditLines: ReadonlyArray<readonly [string, string]> = [
   ],
   [
     "test/update-check-startup.test.ts",
-    "* PAR-1008 opt-in update check, as amended by PAR-1040 (\u0044-97 amendment, \u0054om 2026-09-24/26):"
+    "* The opt-in update check, as amended (\u0054om 2026-09-24/26):"
   ]
 ];
 const decisionCreditRanges = (line: string): Array<readonly [number, number]> => {
   const subject = new RegExp(`\\b${creditName}(?:'s)?\\s+(?:decision\\b|own\\s+(?:instruction|ruling|framing)\\b|separate-project\\s+(?:decision|direction)\\b|(?:F[1-9]\\d*,\\s+)?option\\s+[a-z]\\b|(?:chose|chooses|accepted|accepts|retained|retains|decided)\\b)`, "gi");
   const attribution = new RegExp(`\\b(?:decided|confirmed|re-confirmed|chosen|accepted)(?:\\s+\\d{4}-\\d{2}-\\d{2})?\\s+by\\s+${creditName}\\b`, "gi");
   const datedRotation = new RegExp(`\\b${creditName},\\s+\\d{4}-\\d{2}-\\d{2}:\\s+rotation-only\\s+mutual\\s+exclusion\\b`, "gi");
-  const timeoutException = new RegExp(`\\bR9\\s+exception\\s+\\(${creditName},\\s+2026-10-01,\\s+plan\\s+§6\\s+long-run\\s+question\\s+5\\)`, "gi");
-  return [subject, attribution, datedRotation, timeoutException].flatMap((pattern) => [...line.matchAll(pattern)].map((match) => [match.index, match.index + match[0].length] as const));
+  return [subject, attribution, datedRotation].flatMap((pattern) => [...line.matchAll(pattern)].map((match) => [match.index, match.index + match[0].length] as const));
 };
 const nonCreditMention = (path: string, line: string, nextLine = ""): boolean => {
   if (retainedCreditLines.some(([file, credit]) => file === path && credit === line.trim())) return false;
@@ -440,12 +308,12 @@ const inventory = (): string[] => {
   const files = execFileSync("git", ["ls-files", "-z"], { cwd: root, encoding: "utf8" }).split("\0").filter(Boolean);
   expect(files.length, "the guard must inspect a populated tracked tree").toBeGreaterThan(100);
   expect(files).toContain("README.md");
-  expect(files).toContain("docs/decisions.md");
-  return files;
+  // Private files under internal/ are checked by internal/test/private-record-guards.test.ts.
+  return files.filter((path) => !path.startsWith("internal/"));
 };
 
-describe("PAR-1036 public record guards", () => {
-  it("PAR-1036: tracked docs and source comments reject internal process phrases", () => {
+describe("public record guards", () => {
+  it("tracked docs and source comments reject internal process phrases", () => {
     const failures: string[] = [];
     for (const path of inventory()) {
       if (processPhrase(path)) failures.push(`${path}: internal process filename`);
@@ -456,7 +324,7 @@ describe("PAR-1036 public record guards", () => {
     expect(failures).toEqual([]);
   });
 
-  it("PAR-1036: tracked docs and source comments reject build attributions", () => {
+  it("tracked docs and source comments reject build attributions", () => {
     const failures: string[] = [];
     for (const path of inventory()) {
       const text = readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
@@ -468,12 +336,12 @@ describe("PAR-1036 public record guards", () => {
     expect(failures).toEqual([]);
   });
 
-  it("PAR-1036: tracked filenames reject build attribution names", () => {
+  it("tracked filenames reject build attribution names", () => {
     const name = new RegExp(attributionNames.join("|"), "i");
     expect(inventory().filter((path) => name.test(path))).toEqual([]);
   });
 
-  it("PAR-1036: tracked non-credit name mentions are refused without excluding decision credits", () => {
+  it("tracked non-credit name mentions are refused without excluding decision credits", () => {
     const failures: string[] = [];
     for (const path of inventory()) {
       if (new RegExp(`\\b${creditName}\\b`).test(path)) failures.push(`${path}: non-credit filename`);
@@ -484,7 +352,7 @@ describe("PAR-1036 public record guards", () => {
     expect(failures).toEqual([]);
   });
 
-  it("PAR-1036: credit exemptions reject unrelated prose and are scoped to exact files and lines", () => {
+  it("credit exemptions reject unrelated prose and are scoped to exact files and lines", () => {
     expect(nonCreditMention("README.md", `${creditName} likes cryptography.`)).toBe(true);
     expect(nonCreditMention("README.md", `${creditName} likes decision records.`)).toBe(true);
     const author = `By ${creditName} Hanks / [BlackRaptorAI](https://github.com/BlackRaptorAI) · MIT`;
@@ -495,7 +363,7 @@ describe("PAR-1036 public record guards", () => {
       expect(nonCreditMention("docs/examples/new-decision.md", line), line).toBe(false);
   });
 
-  it("PAR-1036: every name occurrence must independently credit a decision", () => {
+  it("every name occurrence must independently credit a decision", () => {
     const credit = `${creditName} chose to preserve the cache.`;
     for (const line of [`${credit} ${creditName} likes cryptography.`, `${creditName} likes cryptography. ${credit}`, `${credit} ${creditName}'s hobbies are unrelated.`, `${credit} ${creditName} chose cache; ${creditName} likes prose.`])
       expect(nonCreditMention("README.md", line), line).toBe(true);
@@ -503,29 +371,14 @@ describe("PAR-1036 public record guards", () => {
       expect(nonCreditMention("docs/examples/new-decision.md", line), line).toBe(false);
   });
 
-  it("PAR-1036: wrapped option credits and numbered decision credits remain allowed per occurrence", () => {
-    expect(nonCreditMention("src/autowarm.ts", ` * PAR-1048 (${creditName}'s F11, option a; amends D-97)`)).toBe(false);
-    expect(nonCreditMention("test/autowarm-scope.test.ts", ` * PAR-1048 (final audit L-20; ${creditName}'s F11, option a): scope`)).toBe(false);
-    expect(nonCreditMention("docs/decisions.md", `Background scope. ${creditName}'s`, "option A (2026-09-24) with F11 option (a).")).toBe(false);
-    expect(nonCreditMention("README.md", `${creditName}'s F11, option a. ${creditName} likes unrelated prose.`)).toBe(true);
-    expect(nonCreditMention("README.md", `${creditName}'s`, "hobbies are unrelated.")).toBe(true);
-  });
-
-  it("PAR-1036: dated rotation decision credits remain scoped to their own name", () => {
+  it("dated rotation decision credits remain scoped to their own name", () => {
     const credit = `${creditName}, 2026-10-01: rotation-only mutual exclusion`;
     expect(nonCreditMention("src/activity-log.ts", `/** Take the single-holder rotation marker (${credit};`)).toBe(false);
     expect(nonCreditMention("src/activity-log.ts", `${credit}; ${creditName} likes unrelated prose.`)).toBe(true);
     expect(nonCreditMention("README.md", `${creditName}, 2026-10-01: likes unrelated prose.`)).toBe(true);
   });
 
-  it("PAR-1036: the single authorized R9 timeout credit remains scoped to its own name", () => {
-    const credit = `R9 exception (${creditName}, 2026-10-01, plan §6 long-run question 5)`;
-    expect(nonCreditMention("test/cache-read-toctou.test.ts", `// ${credit}, this test only: timeout raised`)).toBe(false);
-    expect(nonCreditMention("test/cache-read-toctou.test.ts", `// ${credit}; ${creditName} likes unrelated prose.`)).toBe(true);
-    expect(nonCreditMention("README.md", `R9 exception (${creditName}, 2026-10-01: unrelated hobbies)`)).toBe(true);
-  });
-
-  it("PAR-1036: rendered attribution formatting cannot hide build credit", () => {
+  it("rendered attribution formatting cannot hide build credit", () => {
     const name = attributionNames[0];
     for (const marker of ["**", "_", "`", "~~", '"', "'"])
       expect(attribution(`Generated with ${marker}${name}${marker}`), marker).toBe(true);
@@ -535,12 +388,9 @@ describe("PAR-1036 public record guards", () => {
     expect(attribution("Ordinary supported documentation endpoint.")).toBe(false);
   });
 
-  it("PAR-1036: author and decision credits remain allowed and whole-word matching excludes TomlKeyValue", () => {
+  it("author and decision credits remain allowed and whole-word matching excludes TomlKeyValue", () => {
     for (const text of ["decided 2026-09-23 by Tom", "Tom's decision", "Tom chose", "TomlKeyValue", "scanToml"])
       expect(processPhrase(text) || attribution(text), text).toBe(false);
-    const decisions = readFileSync(new URL("../docs/decisions.md", import.meta.url), "utf8");
-    expect(decisions).toContain("decided 2026-09-23 by Tom");
-    expect(decisions).toContain("Tom's decision");
     expect(readFileSync(new URL("../docs/known-limitations.md", import.meta.url), "utf8")).toContain("Tom chose");
   });
 });

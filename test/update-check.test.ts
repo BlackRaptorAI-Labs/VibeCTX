@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 const reply = (tag_name: string, status = 200) =>
   new Response(JSON.stringify({ tag_name, html_url: "https://example.invalid/untrusted" }), { status });
 
-describe("PAR-1008: opt-in update notice", () => {
+describe("opt-in update notice", () => {
   it("README states the manual source update and the opt-in request disclosure", () => {
     const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8");
     const updates = readme.match(/Update with `git pull && npm ci && npm run build`\.[\s\S]*?(?=\n> \*\*On pinning:)/)?.[0];

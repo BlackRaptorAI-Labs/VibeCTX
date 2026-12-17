@@ -10,7 +10,7 @@ function precedingDoc(file: string, symbol: string): string {
   return source.slice(start, declaration);
 }
 
-describe("AUDIT-20260921-02 source comments", () => {
+describe("source comments", () => {
   it("activity-log jsonProblem describes the anchored regex now in use", () => {
     const doc = precedingDoc("activity-log.ts", "function jsonProblem(");
     expect(doc).toContain("anchored regex");
@@ -23,11 +23,11 @@ describe("AUDIT-20260921-02 source comments", () => {
     expect(doc).not.toContain("Scanned by hand");
   });
 
-  it("PAR-981: JSON parse comments do not cite closed PAR-929 or equate different parsers", () => {
+  it("JSON parse comments cite no tracker ID and do not equate different parsers", () => {
     const activity = precedingDoc("activity-log.ts", "function jsonProblem(");
     const search = precedingDoc("search-index.ts", "function jsonProblem(");
-    expect(activity).not.toContain("PAR-929");
-    expect(search).not.toContain("PAR-929");
+    expect(activity).not.toMatch(/\b(?:PAR|VIB)-\d+/i);
+    expect(search).not.toMatch(/\b(?:PAR|VIB)-\d+/i);
     expect(search).not.toContain("Mirrors `jsonErrorMessage` in config.ts");
     expect(activity).toContain("terminal V8-shaped");
     expect(activity).toContain("pathological edge case is not excluded by this regex");

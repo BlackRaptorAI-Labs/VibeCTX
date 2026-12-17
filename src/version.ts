@@ -15,17 +15,18 @@ import { createRequire } from "node:module";
  *     which `package.json` always ships (npm includes it regardless of `files`);
  *   - in a source checkout under vitest, `src/version.ts` is one level under the repo root.
  * A JSON import assertion would be the modern spelling, but its syntax is still unstable
- * across the Node versions this package supports (>=18), and `createRequire` is not.
+ * across the Node versions this package supports (`engines` in package.json), and
+ * `createRequire` is not.
  *
  * The fallback exists so a manifest that somehow cannot be read degrades to an obviously
  * wrong version rather than throwing at import time and taking the server down with it.
  *
- * The comment used to promise that and the code did not deliver it (PAR-652c, review R2): the
- * `require` was unguarded, so a missing or unparsable manifest threw `MODULE_NOT_FOUND` at
- * IMPORT time — before any caller could catch it — and killed the server rather than
- * degrading it. A version string is the least important thing this process does; it must
- * never be the reason it fails to start. Hence `versionFrom`: one seam, one `try`, and a test
- * that loads it against a directory with no sibling manifest rather than against a mock.
+ * The `require` is guarded because, unguarded, a missing manifest (`MODULE_NOT_FOUND`) or an
+ * unparsable one (`ERR_INVALID_PACKAGE_CONFIG` on current Node) throws at IMPORT time — before
+ * any caller can catch it — and kills the server rather than degrading it. A version string is the least important thing this process
+ * does; it must never be the reason it fails to start. Hence `versionFrom`: one seam, one
+ * `try`, and a test that loads it against a directory with no sibling manifest rather than
+ * against a mock.
  */
 
 /** What a manifest that cannot be read degrades to. Obviously wrong on sight, by design. */

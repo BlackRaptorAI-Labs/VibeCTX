@@ -1,5 +1,5 @@
 /**
- * Allowed-host link policy (PAR-655). The single source of truth for "may a
+ * Allowed-host link policy. The single source of truth for "may a
  * content-derived URL be fetched?": the pre-check in get-docs.ts, the guard at the
  * top of fetchLinkedPage and the post-redirect check inside fetchUrl all call
  * `isAllowedLink`, so no caller can apply a weaker rule than another.
@@ -9,8 +9,8 @@
  * could steer fetches at internal endpoints.
  *
  * This file is also the sole owner of the URL trust decision for a config-authored
- * library entry's `urls` (D-49): `config.ts` calls `validateLibraryUrl` rather than
- * re-implementing any part of the host check. Records D-47 / D-49.
+ * library entry's `urls`: `config.ts` calls `validateLibraryUrl` rather than
+ * re-implementing any part of the host check.
  */
 
 export interface LinkPolicy {
@@ -18,7 +18,7 @@ export interface LinkPolicy {
    *  `*.example.com` matches any subdomain (not the apex). Malformed entries are
    *  ignored by the matcher (they never match) and rejected by config validation. */
   allowedHosts?: string[];
-  /** PAR-851 (Tom's decision, docs/decisions.md) — carried through from the owning entry's own
+  /** Tom's decision — carried through from the owning entry's own
    *  `LibraryEntry.allowInternalHosts` (a `LibraryEntry` is passed directly as a `LinkPolicy`
    *  at every real call site, so this is not a second, separately-set flag). Read only by
    *  `fetcher.ts`'s resolved-address check (`address-policy.ts`) — this file's OWN functions
@@ -36,12 +36,12 @@ export interface LinkPolicy {
 const IPV4_RE = /^\d{1,3}(\.\d{1,3}){3}$/;
 const LABEL_RE = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
 const MAX_HOST_LENGTH = 253;
-/** Metadata URL values longer than this are dropped unread. Exported (PAR-809, Phase 4) so
+/** Metadata URL values longer than this are dropped unread. Exported so
  *  `activity-log.ts`'s own historical `MAX_RAW_URL_CHARS` — an independent, undocumented
  *  duplicate of this exact 2048 value — imports it instead of re-declaring it: two constants
- *  that must always agree are one fact, not two (D-48's "one place states the fact" rule,
- *  applied here rather than merely pinned by a cross-check test — the simpler of PAR-809's two
- *  acceptable fixes, and the one chosen because the two call sites already share every other
+ *  that must always agree are one fact, not two (the "one place states the fact" rule,
+ *  applied here rather than merely pinned by a cross-check test — the simpler choice,
+ *  and the one chosen because the two call sites already share every other
  *  part of the shape they bound: a URL string headed for `new URL()`). */
 export const MAX_REMOTE_URL_LENGTH = 2048;
 
@@ -100,14 +100,14 @@ export function normaliseAllowedHost(raw: unknown): string {
 }
 
 /**
- * Validate one library `urls` entry (D-47, D-49): must be a non-empty string that parses
+ * Validate one library `urls` entry: must be a non-empty string that parses
  * as `https:`, carries no userinfo, and whose host `isForbiddenHost` does not name — unless
  * the config author set `allowInternalHosts` on that entry, the explicit per-entry opt-in for
  * the air-gapped / internal-docs case (documented in README.md's config-field reference). This
  * is the TEXTUAL half of that gate, run once at config-parse time; the config-authored value
  * still passes through this function unconditionally whatever the flag says (a literal IP or
  * `.internal` name in `urls` is always visible here as text). The RUNTIME, DNS-aware half — the
- * flag's now-widened scope (PAR-851, Tom's decision, docs/decisions.md D-89a): this entry's own
+ * flag's scope (Tom's decision): this entry's own
  * primary fetch, every redirect hop it follows, AND a link followed from its own document that
  * `isAllowedLink` already admits — lives in `address-policy.ts`'s `checkResolvedAddress`,
  * called from `fetcher.ts` on every hop, not here. This function has no DNS dependency and
@@ -146,14 +146,14 @@ function hostMatchesPattern(host: string, pattern: string): boolean {
  * - `https:` only; no userinfo; the target host must not be forbidden (see
  *   `isForbiddenHost`) — that holds even when the source document itself lives there.
  * - The source document's own host is always allowed, on the source's port exactly
- *   (an explicit non-default port must match; this is the 0.1.3 same-origin rule).
+ *   (an explicit non-default port must match; this is the same-origin rule).
  * - Any other host must match an entry of `policy.allowedHosts` and use the default
  *   port. Policy entries are validated on the way in; a malformed one never matches.
  *
  * Path and query are not restricted. Returns false for anything unparseable.
  */
 export function isAllowedLink(linkUrl: string, sourceUrl: string, policy?: LinkPolicy): boolean {
-  // PAR-1044 (final audit I-1): the same bound registry metadata already has; a followed link
+  // The same bound registry metadata already has; a followed link
   // or redirect of hundreds of kilobytes is never a documentation page.
   if (linkUrl.length > MAX_REMOTE_URL_LENGTH) return false;
   let link: URL;
@@ -219,34 +219,33 @@ export function registrableDomain(hostname: string): string | undefined {
 }
 
 /**
- * PAR-817/PAR-816/PAR-818 (Phase 4) — THE ONE shared "make a URL safe to show or store"
+ * THE ONE shared "make a URL safe to show or store"
  * function, consolidating what were three independent, near-duplicate implementations:
- * `retrieval.ts`'s `stripStampQuery` (PAR-811), `activity-log.ts`'s `sanitizeLoggedUrl`
- * (PAR-792, which `stripStampQuery`'s own comment already said it "deliberately mirrors"),
+ * `retrieval.ts`'s `stripStampQuery`, `activity-log.ts`'s `sanitizeLoggedUrl`
+ * (which `stripStampQuery`'s own comment already said it "deliberately mirrors"),
  * and this file's own `sanitizeRemoteUrl` (fragment-only, and also a VALIDATOR — see its own
  * comment for why it stays separate: this function does redaction, not trust decisions, and
  * lives here only because `link-policy.ts` is a low-level module every other file can import
  * without a cycle — verified: this file does not import `retrieval.ts` or `activity-log.ts`,
  * and nothing it exports needs to).
  *
- * Clears the query string, the fragment AND userinfo (username/password) — PAR-816's
- * consolidated hardening: neither `stripStampQuery` nor `sanitizeLoggedUrl` cleared userinfo
- * before PAR-811 round 2 added it to the stamp path alone, and this is the one place that
+ * Clears the query string, the fragment AND userinfo (username/password) — consolidated
+ * hardening: the separate copies did not all clear userinfo, and this is the one place that
  * gap can no longer reopen in a fourth copy.
  *
- * PAR-816 — FAILS TOWARD SAFETY ON A PARSE FAILURE, NEVER TOWARD "return the raw string
+ * FAILS TOWARD SAFETY ON A PARSE FAILURE, NEVER TOWARD "return the raw string
  * whole": every current producer of a value that reaches this function has already been
  * validated by `sanitizeRemoteUrl`/`validateLibraryUrl` upstream, so a parse failure here
  * should be unreachable in practice — but this function's own safety must not rest on an
  * unstated cross-module invariant holding forever. On a parse failure this cuts the string at
- * its first `?` or `#` (PAR-816's own suggested fix) rather than returning it unchanged: a
+ * its first `?` or `#` rather than returning it unchanged: a
  * string this function cannot even parse as a URL is exactly the shape most likely to be
  * garbage that still happens to contain a `?token=…`-shaped tail, and cutting it is strictly
  * safer than passing it through whole. This can still leave userinfo in an unparseable string
  * (there is no reliable, generic way to find `user:pass@` without a URL parser succeeding) —
- * a narrower residual than the pre-fix behaviour, not a new one.
+ * a narrower residual than returning the string whole, not a new one.
  *
- * PAR-818 — DOCUMENTED NORMALIZATION SIDE EFFECT, not a bug to suppress: on a successful
+ * DOCUMENTED NORMALIZATION SIDE EFFECT, not a bug to suppress: on a successful
  * parse, `new URL(url).href` also lower-cases the host, punycodes a non-ASCII host, drops an
  * explicit default port, resolves `.`/`..` path segments and adds a trailing slash to a bare
  * origin — all as a consequence of the round-trip this function needs anyway to clear
@@ -256,12 +255,12 @@ export function registrableDomain(hostname: string): string | undefined {
  * (`https://Docs.Example.COM:443/x` → `https://docs.example.com/x`).
  */
 export function redactUrlForDisplay(url: string): string {
-  // code-reviewer S3 (Phase 4 round 2) — defensive against a non-string input reaching here at
+  // Defensive against a non-string input reaching here at
   // runtime despite the `string` type this function declares: several call sites rely on a
   // non-null assertion (`out.chosen!`, `doc.chosen!`) that is safe today only because of an
   // unstated cross-module invariant (a particular field is always set on a particular success
-  // path). PAR-816 already applied "don't let this function's own safety rest on an unstated
-  // invariant" to the parse-failure branch below; the same reasoning extends to the input
+  // path). The parse-failure branch below already applies "don't let this function's own safety rest on an unstated
+  // invariant"; the same reasoning extends to the input
   // itself — a stray `undefined`/`null` reaching a redaction call must never throw or print
   // "undefined" into a rendered response, it should simply produce nothing to show.
   if (typeof url !== "string") return "";
@@ -318,7 +317,7 @@ export function derivedAllowedHosts(meta: { homepage?: string; docsUrl?: string 
   if (homepage) add(new URL(homepage).hostname);
   if (docs) add(new URL(docs).hostname);
   if (homepage) {
-    // PAR-1044 (final audit I-4): only when the homepage IS the registrable domain (or its
+    // Only when the homepage IS the registrable domain (or its
     // `www.`). On any other subdomain the apex may be shared (sites.google.com, a bucket under
     // s3.amazonaws.com, a nip.io name), and its `docs.` host belongs to someone else.
     const host = new URL(homepage).hostname.toLowerCase();

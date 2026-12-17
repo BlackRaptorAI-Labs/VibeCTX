@@ -30,7 +30,7 @@ function routes(pages: Record<string, string | object>) {
     });
   }));
 }
-it("PAR-1031: explicit npm resolution preserves a differently spelled PyPI package in live memory and disk", async () => {
+it("explicit npm resolution preserves a differently spelled PyPI package in live memory and disk", async () => {
   const py = "https://raw.githubusercontent.com/fixture-org/python-fixture/HEAD/README.md";
   const npm = "https://raw.githubusercontent.com/fixture-org/npm-fixture/HEAD/README.md";
   routes({
@@ -53,7 +53,7 @@ it("PAR-1031: explicit npm resolution preserves a differently spelled PyPI packa
   }
   expect(spy).not.toHaveBeenCalled();
 });
-it("PAR-1031: latest refresh preserves every cached pin and still deletes an unrelated followed page", async () => {
+it("latest refresh preserves every cached pin and still deletes an unrelated followed page", async () => {
   const latest = "https://elysiajs.com/llms.txt";
   const tag = (version: string) => `https://raw.githubusercontent.com/elysiajs/elysia/refs/tags/v${version}/README.md`;
   const meta = { homepage: "https://elysiajs.com", repository: "https://github.com/elysiajs/elysia" };

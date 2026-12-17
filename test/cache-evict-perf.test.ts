@@ -3,13 +3,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 /**
- * PAR-652b (security-gate note, low) — the under-cap sweep must not parse the world.
+ * The under-cap sweep must not parse the world.
  *
  * A sweep runs on the first write of every process and every 16 MiB after that, and the
- * overwhelming majority of them find the cache under the cap and evict nothing. Reaching
- * that answer used to cost one `readFileSync` + `JSON.parse` per cached document, because
- * `scanCache` resolved `meta.fetchedAt` while it walked — 103 ms of JSON for 10,000
- * documents that needed no work at all.
+ * overwhelming majority of them find the cache under the cap and evict nothing. Resolving
+ * `meta.fetchedAt` while `scanCache` walks would make that answer cost one `readFileSync` +
+ * `JSON.parse` per cached document — 103 ms of JSON for 10,000 documents that need no work
+ * at all.
  *
  * The size total needs only `lstat`. Recency is needed ONLY once the cap is exceeded. This
  * file pins that ordering by counting the meta reads rather than by timing anything, so it

@@ -2,13 +2,13 @@ import { describe, it, expect } from "vitest";
 import { tokenize, STOPWORDS, MAX_TOKEN_CHARS } from "../src/tokenize.js";
 
 /**
- * D-23 — one tokenizer for query, headings, bodies and code. The contract these
+ * One tokenizer for query, headings, bodies and code. The contract these
  * tests pin: lowercase, split on non-alphanumerics, split camelCase/PascalCase
  * with a linear scanner, keep the whole compound too, light suffix stemming,
  * stopwords with an all-stopword fallback, 1-char tokens dropped.
  */
 
-describe("tokenize — camelCase and PascalCase splitting (D-23)", () => {
+describe("tokenize — camelCase and PascalCase splitting", () => {
   it("splits camelCase and keeps the whole lowercased compound", () => {
     expect(tokenize("useEffect")).toEqual(["use", "effect", "useeffect"]);
   });
@@ -54,7 +54,7 @@ describe("tokenize — camelCase and PascalCase splitting (D-23)", () => {
   });
 });
 
-describe("tokenize — token length rules (D-23)", () => {
+describe("tokenize — token length rules", () => {
   it("keeps 2-char tokens and drops 1-char tokens", () => {
     expect(tokenize("go a to b ok")).toEqual(["go", "ok"]); // "to" is a stopword, a/b are 1-char
     expect(tokenize("ui")).toEqual(["ui"]);
@@ -67,7 +67,7 @@ describe("tokenize — token length rules (D-23)", () => {
   });
 });
 
-describe("tokenize — light suffix stemmer (D-23)", () => {
+describe("tokenize — light suffix stemmer", () => {
   it("ies → y", () => {
     expect(tokenize("policies")).toEqual(["policy"]);
     expect(tokenize("queries")).toEqual(["query"]);
@@ -128,7 +128,7 @@ describe("tokenize — light suffix stemmer (D-23)", () => {
   });
 });
 
-describe("tokenize — step-1b repairs, so inflections converge (D-23 amended)", () => {
+describe("tokenize — step-1b repairs, so inflections converge", () => {
   const one = (text: string) => {
     const out = tokenize(text);
     expect(out).toHaveLength(1); // each of these is a single word
@@ -225,13 +225,13 @@ describe("tokenize — step-1b repairs, so inflections converge (D-23 amended)",
   });
 
   /**
-   * R1 — the review gate's probe list. Cutting `ing`/`ed` off a silent-e verb used to
+   * The silent-e probe list. Cutting `ing`/`ed` off a silent-e verb used to
    * leave a bare three-letter stem (`noted` → `not`, `typed`/`typing` → `typ`) while the
    * base form kept its `e` (`note`, `type`), so the pair never met AND the stem collided
    * with a high-frequency word. Repair (d) puts the `e` back. Every pair below is a
    * convergence the tokenizer must produce; the ones it cannot are pinned separately.
    */
-  it("(d) converges the review gate's silent-e probe list", () => {
+  it("(d) converges the silent-e probe list", () => {
     const pairs: ReadonlyArray<readonly [string, ...string[]]> = [
       ["note", "note", "noted", "noting", "notes"],
       ["type", "type", "typed", "typing", "types"],
@@ -269,7 +269,7 @@ describe("tokenize — step-1b repairs, so inflections converge (D-23 amended)",
   });
 
   /**
-   * R1 — pairs the stemmer cannot converge, and one it converges when it should not.
+   * Pairs the stemmer cannot converge, and one it converges when it should not.
    * Listed because a reader of the ranker has to know they exist; each has a reason.
    */
   it("pins the remaining documented non-convergences and over-stems", () => {
@@ -291,7 +291,7 @@ describe("tokenize — step-1b repairs, so inflections converge (D-23 amended)",
   });
 });
 
-describe("tokenize — stopwords (D-23)", () => {
+describe("tokenize — stopwords", () => {
   it("removes stopwords from a mixed query", () => {
     expect(tokenize("how do I use the router in my app")).toEqual(["use", "router", "app"]);
   });
@@ -315,7 +315,7 @@ describe("tokenize — stopwords (D-23)", () => {
   });
 });
 
-describe("tokenize — determinism and hostile input (D-23)", () => {
+describe("tokenize — determinism and hostile input", () => {
   it("is deterministic across repeated calls", () => {
     const text = "Use invalidateQueries after a mutation; see QueryClient.setQueryData().";
     expect(tokenize(text)).toEqual(tokenize(text));
@@ -354,18 +354,18 @@ describe("tokenize — determinism and hostile input (D-23)", () => {
 });
 
 /**
- * PAR-839 — investigation finding, pinned as a regression test: colon-prefixed utility-class
- * syntax (Tailwind's `sm:`, `dark:`, `hover:`, etc.) was the PRIME SUSPECT for tailwindcss's
- * "responsive breakpoints" probe failure, by analogy with PAR-658's camelCase fix. MEASURED
+ * Regression test for a measured non-cause: colon-prefixed utility-class syntax (Tailwind's
+ * `sm:`, `dark:`, `hover:`, etc.) was the PRIME SUSPECT for tailwindcss's "responsive
+ * breakpoints" probe failure, by analogy with the camelCase splitting above. MEASURED
  * (2026-09-20): it is NOT the mechanism — the colon is already an ordinary non-alphanumeric
  * separator (same code path as a hyphen or a space; see `rawTokens` above), so every
  * colon-prefixed class splits cleanly into its real, independently-searchable words. The actual
  * cause of tailwindcss's probe failure is unrelated (an external content-availability gap — see
- * `test/doctor.test.ts`'s own PAR-839 describe block and docs/decisions.md) — this test exists so a
+ * the tailwindcss probe-failure describe block in `test/doctor.test.ts`) — this test exists so a
  * future regression in colon-handling specifically is still caught even though it turned out not
  * to be today's bug.
  */
-describe("tokenize — colon-prefixed utility classes (PAR-839 investigation)", () => {
+describe("tokenize — colon-prefixed utility classes", () => {
   it("splits Tailwind-style colon-prefixed variants into their real words, same as a hyphen would", () => {
     expect(tokenize("sm:text-white")).toEqual(["sm", "text", "whit"]);
     expect(tokenize("dark:bg-black")).toEqual(["dark", "bg", "black"]);

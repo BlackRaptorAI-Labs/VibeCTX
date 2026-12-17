@@ -2,12 +2,11 @@ import { describe, it, expect } from "vitest";
 import { createSlidingWindowLimiter } from "../src/rate-limit.js";
 
 /**
- * A3 (PAR-716), round 2 (test-auditor, F2) — a DIRECT unit test for the primitive itself, not
- * only the indirect exercise through `test/refresh.test.ts`'s rate-cap tests. Those only prove
- * the `>= maxPerWindow` boundary; the window's defining behaviour — that it SLIDES, that
- * `reset()` actually clears it, and that a refused `take()` leaves state untouched — was
- * previously unreached by any test. Deleting the expiry filter in `rate-limit.ts` left the
- * whole suite green before this file existed.
+ * A DIRECT unit test for the primitive itself, not only the indirect exercise through
+ * `test/refresh.test.ts`'s rate-cap tests. Those only prove the `>= maxPerWindow` boundary; the
+ * window's defining behaviour — that it SLIDES, that `reset()` actually clears it, and that a
+ * refused `take()` leaves state untouched — is reached only here. Without this file, deleting
+ * the expiry filter in `rate-limit.ts` would leave the rest of the suite green.
  */
 describe("createSlidingWindowLimiter", () => {
   it("allows up to maxPerWindow calls and refuses the next one", () => {
@@ -20,7 +19,7 @@ describe("createSlidingWindowLimiter", () => {
   });
 
   it("a refused take() stays refused on repeated calls at the same instant — no miscount from being asked again", () => {
-    // Round 2 (test-auditor, F2a): this alone cannot prove a refused take() records NOTHING —
+    // This alone cannot prove a refused take() records NOTHING —
     // any extra entry it pushed would share this instant's timestamp and expire together with
     // the genuine ones regardless, so no time-based test can distinguish the two from here.
     // The actual "state left untouched" property is what the partial-slide test below proves:

@@ -12,7 +12,7 @@ import {
 
 const source = "https://docs.example.com/llms.txt";
 
-describe("isAllowedLink without a policy (the 0.1.3 same-origin rule, made stricter)", () => {
+describe("isAllowedLink without a policy (the same-origin rule, made stricter)", () => {
   it("allows same-host https links on any path", () => {
     expect(isAllowedLink("https://docs.example.com/guide.md", source)).toBe(true);
     expect(isAllowedLink("https://docs.example.com/", source)).toBe(true);
@@ -117,7 +117,7 @@ describe("isForbiddenHost", () => {
     for (const h of ["example.com", "docs.example.com", "a-b.co.uk"]) expect(isForbiddenHost(h), h).toBe(false);
   });
 
-  it("R1: a trailing dot does not bypass the checks — such hosts are forbidden outright", () => {
+  it("a trailing dot does not bypass the checks — such hosts are forbidden outright", () => {
     for (const h of ["localhost.", "x.internal.", "x.local.", "foo.", "example.com.", "LOCALHOST."]) {
       expect(isForbiddenHost(h), h).toBe(true);
       expect(isAllowedLink(`https://${h}/x`, source), h).toBe(false);
@@ -164,7 +164,7 @@ describe("normaliseAllowedHost (config / persisted validation)", () => {
   });
 });
 
-describe("validateLibraryUrl (A1, PAR-714; D-47, D-49): config `urls`, not just https", () => {
+describe("validateLibraryUrl: config `urls`, not just https", () => {
   it("accepts a well-formed public https URL", () => {
     expect(() => validateLibraryUrl("https://docs.example.com/llms.txt")).not.toThrow();
   });
@@ -275,16 +275,16 @@ describe("sanitizeRemoteUrl (metadata values are attacker-influenced)", () => {
   });
 });
 
-/** PAR-817/PAR-816/PAR-818 (Phase 4) — the one shared redaction helper every display/storage
- *  surface in this phase calls. Findings #1, #11, #12 in the phase's own test plan. */
-describe("redactUrlForDisplay (PAR-817 consolidation)", () => {
+/** The one shared redaction helper every display/storage surface calls, so a URL's
+ *  secrets (query, fragment, userinfo) are removed the same way everywhere. */
+describe("redactUrlForDisplay (the shared redaction helper)", () => {
   it("strips the query string and fragment", () => {
     expect(redactUrlForDisplay("https://docs.internal.example.com/llms.txt?token=super-secret#section-2")).toBe(
       "https://docs.internal.example.com/llms.txt",
     );
   });
 
-  it("(PAR-816) strips userinfo, not only the query string", () => {
+  it("strips userinfo, not only the query string", () => {
     const redacted = redactUrlForDisplay("https://svc:s3cr3t-password@docs.internal.example.com/llms.txt?token=also-secret");
     expect(redacted).toBe("https://docs.internal.example.com/llms.txt");
     expect(redacted).not.toContain("s3cr3t-password");
@@ -292,18 +292,18 @@ describe("redactUrlForDisplay (PAR-817 consolidation)", () => {
     expect(redacted).not.toContain("@");
   });
 
-  it("(PAR-816) on a parse failure, cuts at the first ? or # rather than returning the raw string whole", () => {
+  it("on a parse failure, cuts at the first ? or # rather than returning the raw string whole", () => {
     expect(redactUrlForDisplay("not a valid url?token=super-secret")).toBe("not a valid url");
     expect(redactUrlForDisplay("not a valid url#token=super-secret")).toBe("not a valid url");
     // No `?` or `#` at all: nothing to cut, the original (still unparseable) string is returned.
     expect(redactUrlForDisplay("not a valid url at all")).toBe("not a valid url at all");
   });
 
-  it("(PAR-818) documents the new-URL().href normalization side effect: lower-cased host, punycode, default port dropped", () => {
+  it("documents the new-URL().href normalization side effect: lower-cased host, punycode, default port dropped", () => {
     expect(redactUrlForDisplay("https://Docs.Example.COM:443/x")).toBe("https://docs.example.com/x");
   });
 
-  it("(PAR-818) punycodes a non-ASCII host as a side effect of the round trip", () => {
+  it("punycodes a non-ASCII host as a side effect of the round trip", () => {
     expect(redactUrlForDisplay("https://例え.jp/x")).toBe("https://xn--r8jz45g.jp/x");
   });
 
@@ -312,10 +312,10 @@ describe("redactUrlForDisplay (PAR-817 consolidation)", () => {
     expect(redactUrlForDisplay("garbage?a=1")).toBeTypeOf("string");
   });
 
-  /** code-reviewer S3 (Phase 4 round 2) — several call sites rely on a non-null assertion
+  /** Several call sites rely on a non-null assertion
    *  (`out.chosen!`) that is safe today only because of an unstated cross-module invariant; this
    *  function must not throw or render "undefined" if that invariant is ever wrong at runtime. */
-  it("(code-reviewer S3) is defensive against a non-string input at runtime, despite its declared type", () => {
+  it("is defensive against a non-string input at runtime, despite its declared type", () => {
     expect(redactUrlForDisplay(undefined as unknown as string)).toBe("");
     expect(redactUrlForDisplay(null as unknown as string)).toBe("");
     expect(redactUrlForDisplay(42 as unknown as string)).toBe("");

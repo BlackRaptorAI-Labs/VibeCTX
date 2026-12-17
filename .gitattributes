@@ -1,0 +1,2 @@
+# Private development records: never part of a release archive or the public repository.
+internal/ export-ignore

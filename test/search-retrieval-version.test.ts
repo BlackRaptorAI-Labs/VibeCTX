@@ -6,7 +6,7 @@ import { writeCache } from "../src/cache.js";
 import type { Registry } from "../src/registry.js";
 
 /**
- * PAR-659 · D-38 — THE INDEX IS KEYED TO THE CODE THAT BUILT IT.
+ * THE INDEX IS KEYED TO THE CODE THAT BUILT IT.
  *
  * The search index carries a content hash per document, and that hash is what makes a stale or
  * planted entry harmless. It is also exactly why a change to the RETRIEVAL CODE slips past it:
@@ -14,8 +14,8 @@ import type { Registry } from "../src/registry.js";
  * terms today's tokenizer no longer produces. The result is not a wrong answer, which someone
  * would notice — it is an EMPTY one.
  *
- * MEASURED by the PAR-659 schema gate: deleting the stemmer's `ies→y` rule made a surviving
- * index return zero groups where a freshly built index returns the right section.
+ * Measured: deleting the stemmer's `ies→y` rule makes a surviving index return zero groups
+ * where a freshly built index returns the right section.
  *
  * This file runs that experiment. `../src/tokenize.js` is replaced by a COPY OF THE MODULE
  * whose stemmer maps `policies` the way a build without the `ies→y` rule would (to `polici`
@@ -24,7 +24,7 @@ import type { Registry } from "../src/registry.js";
  * developer to do. Both halves are asserted:
  *
  *   - WITHOUT the bump, the surviving index is used and the search returns nothing. That is the
- *     failure D-38 exists to prevent, and it is proved here rather than described.
+ *     failure `RETRIEVAL_VERSION` exists to prevent, and it is proved here rather than described.
  *   - WITH the bump, `readIndex` refuses the file, the document is re-tokenized on the spot,
  *     and the right section comes back.
  */
@@ -85,8 +85,8 @@ async function loadMutantSearch(): Promise<typeof import("../src/search.js")> {
   return import("../src/search.js");
 }
 
-describe("D-38 · an index built by different retrieval code is rebuilt, never used (PAR-659)", () => {
-  it("without the version bump the stale index is used and the answer is silently EMPTY — the failure D-38 prevents", async () => {
+describe("an index built by different retrieval code is rebuilt, never used", () => {
+  it("without the version bump the stale index is used and the answer is silently EMPTY — the failure the version bump prevents", async () => {
     const { runSearch } = await import("../src/search.js");
     const { resetSearchIndexMemo } = await import("../src/search-index.js");
     resetSearchIndexMemo();

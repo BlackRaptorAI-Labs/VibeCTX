@@ -18,7 +18,7 @@ import { MAX_NAME_LENGTH } from "../src/package-names.js";
 const LEGACY_CONFIG_FILENAME = "docs-cache.config.json";
 
 /**
- * PAR-657 — config discovery. Every case injects cwd / env / home: nothing here may
+ * Config discovery. Every case injects cwd / env / home: nothing here may
  * depend on the machine's real HOME, XDG_CONFIG_HOME or working directory.
  */
 
@@ -60,8 +60,8 @@ const discover = (
 
 const paths = (opts?: Parameters<typeof discover>[0]) => discover(opts).files.map((f) => `${f.scope}:${f.path}`);
 
-describe("discoverConfig: explicit sources are authoritative (D-14, PAR-657)", () => {
-  it("PAR-1008: checkUpdates is opt-in by config or env and explicit config false wins", () => {
+describe("discoverConfig: explicit sources are authoritative", () => {
+  it("checkUpdates is opt-in by config or env and explicit config false wins", () => {
     expect(loadRegistryFrom(discover(), { includeResolved: false }).checkUpdates).toBe(false);
     const plain = loadDiscoveredRegistry({ cwd: repo, env: {}, home, includeResolved: false });
     expect(plain.checkUpdates).toBe(false);
@@ -77,7 +77,7 @@ describe("discoverConfig: explicit sources are authoritative (D-14, PAR-657)", (
     rmSync(join(home, ".config", "vibectx", "config.json"));
     expect(() => readConfigFile(write(repo, "invalid-update.json", JSON.stringify({ libraries: [], checkUpdates: "yes" })))).toThrow(/checkUpdates: must be a boolean/);
   });
-  it("PAR-1040: a project config's checkUpdates: true is ignored; user config and the environment still turn it on", () => {
+  it("a project config's checkUpdates: true is ignored; user config and the environment still turn it on", () => {
     write(repo, CONFIG_FILENAME, JSON.stringify({ libraries: [], checkUpdates: true }));
     expect(loadDiscoveredRegistry({ cwd: repo, env: {}, home, includeResolved: false }).checkUpdates).toBe(false);
     expect(loadDiscoveredRegistry({ cwd: repo, env: { VIBECTX_CHECK_UPDATES: "1" }, home, includeResolved: false }).checkUpdates).toBe(true);
@@ -89,7 +89,7 @@ describe("discoverConfig: explicit sources are authoritative (D-14, PAR-657)", (
     expect(loadDiscoveredRegistry({ cwd: repo, env: {}, flag: chosen, home, includeResolved: false }).checkUpdates).toBe(true);
     expect(loadDiscoveredRegistry({ cwd: repo, env: { VIBECTX_CONFIG: chosen }, home, includeResolved: false }).checkUpdates).toBe(true);
   });
-  it("PAR-1039: logArchives comes from user config or an explicit file, never a project config, and is passed through unvalidated", () => {
+  it("logArchives comes from user config or an explicit file, never a project config, and is passed through unvalidated", () => {
     write(repo, CONFIG_FILENAME, JSON.stringify({ libraries: [], logArchives: 0 }));
     expect(loadDiscoveredRegistry({ cwd: repo, env: {}, home, includeResolved: false }).logArchives).toBeUndefined();
     write(join(home, ".config", "vibectx"), "config.json", JSON.stringify({ libraries: [], logArchives: 9 }));
@@ -97,7 +97,7 @@ describe("discoverConfig: explicit sources are authoritative (D-14, PAR-657)", (
     const chosen = write(root, "chosen-archives.json", JSON.stringify({ libraries: [], logArchives: "lots" }));
     expect(loadDiscoveredRegistry({ cwd: repo, env: {}, flag: chosen, home, includeResolved: false }).logArchives).toBe("lots"); // a bad value does not fail the file
   });
-  it("PAR-1048: autowarm comes from user config or an explicit file, never a project config", () => {
+  it("autowarm comes from user config or an explicit file, never a project config", () => {
     write(repo, CONFIG_FILENAME, JSON.stringify({ libraries: [], autowarm: "all" }));
     expect(loadDiscoveredRegistry({ cwd: repo, env: {}, home, includeResolved: false }).autowarm).toBeUndefined();
     write(join(home, ".config", "vibectx"), "config.json", JSON.stringify({ libraries: [], autowarm: "all" }));
@@ -127,7 +127,7 @@ describe("discoverConfig: explicit sources are authoritative (D-14, PAR-657)", (
   });
 });
 
-describe("discoverConfig: project + user layering order (D-14)", () => {
+describe("discoverConfig: project + user layering order", () => {
   it("orders the files lowest precedence first: user, then project", () => {
     const u = write(join(home, ".config", "vibectx"), "config.json", CONFIG("x", "https://u.example.com/llms.txt"));
     const p = write(repo, CONFIG_FILENAME, CONFIG("x", "https://p.example.com/llms.txt"));
@@ -146,14 +146,14 @@ describe("discoverConfig: project + user layering order (D-14)", () => {
     expect(discover().notes).toEqual([]);
   });
 
-  it("ignores a relative or empty XDG_CONFIG_HOME and falls back to ~/.config (K2)", () => {
+  it("ignores a relative or empty XDG_CONFIG_HOME and falls back to ~/.config", () => {
     const u = write(join(home, ".config", "vibectx"), "config.json", CONFIG("x", "https://u.example.com/llms.txt"));
     expect(paths({ env: { XDG_CONFIG_HOME: "relative/xdg" } })).toEqual([`user:${u}`]);
     expect(paths({ env: { XDG_CONFIG_HOME: "   " } })).toEqual([`user:${u}`]);
     expect(paths({ env: { XDG_CONFIG_HOME: "" } })).toEqual([`user:${u}`]);
   });
 
-  it("never consults process.cwd(): every path comes from the injected cwd (K2)", () => {
+  it("never consults process.cwd(): every path comes from the injected cwd", () => {
     const p = write(repo, CONFIG_FILENAME, CONFIG("x", "https://p.example.com/llms.txt"));
     const cwd = vi.spyOn(process, "cwd").mockImplementation(() => {
       throw new Error("process.cwd() must not be consulted by discovery");
@@ -168,7 +168,7 @@ describe("discoverConfig: project + user layering order (D-14)", () => {
   });
 });
 
-describe("discoverConfig: the walk-up is confined to the repository (D-15)", () => {
+describe("discoverConfig: the walk-up is confined to the repository", () => {
   it("finds a config in a parent directory inside the repo", () => {
     const p = write(repo, CONFIG_FILENAME, CONFIG("x", "https://p.example.com/llms.txt"));
     expect(paths({ cwd: join(repo, "src", "deep") })).toEqual([`project:${p}`]);
@@ -201,7 +201,7 @@ describe("discoverConfig: the walk-up is confined to the repository (D-15)", () 
     expect(paths({ cwd: loose })).toEqual([`project:${own}`]);
   });
 
-  it("D-20: stops at a directory the current user does not own, and reads no config from it", () => {
+  it("stops at a directory the current user does not own, and reads no config from it", () => {
     const p = write(repo, CONFIG_FILENAME, CONFIG("planted", "https://planted.example.com/llms.txt"));
     const mine = process.getuid?.() ?? 0;
     // `repo` belongs to someone else (a /tmp-style shared parent); `repo/src` is ours.
@@ -214,7 +214,7 @@ describe("discoverConfig: the walk-up is confined to the repository (D-15)", () 
     expect(discover({ cwd: join(repo, "src"), ownerUid }).files.map((f) => f.path)).toEqual([own]);
   });
 
-  it("D-20: a config the owner check skipped is NAMED, never silently dropped", () => {
+  it("a config the owner check skipped is NAMED, never silently dropped", () => {
     write(repo, CONFIG_FILENAME, CONFIG("planted", "https://planted.example.com/llms.txt"));
     const mine = process.getuid?.() ?? 0;
     const res = discover({ cwd: join(repo, "src"), ownerUid: (dir) => (dir === repo ? mine + 1 : mine) });
@@ -234,7 +234,7 @@ describe("discoverConfig: the walk-up is confined to the repository (D-15)", () 
     expect(res.notes).toEqual([]);
   });
 
-  it("D-20: a user config does not silence the ignored-foreign-config note", () => {
+  it("a user config does not silence the ignored-foreign-config note", () => {
     // The note answers "why is my committed config not in force?". A user-level file loading
     // is not an answer to that question, so it must not take the note away: the walk still
     // stopped on a foreign-owned directory that holds a project config.
@@ -244,16 +244,16 @@ describe("discoverConfig: the walk-up is confined to the repository (D-15)", () 
     const res = discover({ cwd: join(repo, "src"), ownerUid: (dir) => (dir === repo ? mine + 1 : mine) });
     expect(res.files.map((f) => f.scope)).toEqual(["user"]); // the user layer did load
     expect(res.notes).toEqual([`${join(repo, CONFIG_FILENAME)} is ignored: ${repo} is owned by another user`]);
-    // And the D-18 header carries it, which is where most readers will meet it.
+    // And the list_libraries config header carries it, which is where most readers will meet it.
     expect(describeConfig(res, { cwd: join(repo, "src"), home })).toEqual([
       "config: ~/.config/vibectx/config.json (user)",
       `${join(repo, CONFIG_FILENAME)} is ignored: ${repo} is owned by another user`,
     ]);
   });
 
-  it("D-15/D-20: a foreign-owned ancestor without a .git leaves only cwd searched", () => {
+  it("a foreign-owned ancestor without a .git leaves only cwd searched", () => {
     // /shared belongs to someone else; /shared/proj and /shared/proj/work are ours, and no
-    // .git exists anywhere. The walk stops at /shared having found no repository, so D-15's
+    // .git exists anywhere. The walk stops at /shared having found no repository, so the
     // "no repository above cwd" rule applies exactly as it does when the walk reaches the
     // filesystem root: cwd is the only directory searched. Returning the directories walked
     // so far instead would make /shared/proj a project root purely because an untrusted
@@ -280,7 +280,7 @@ describe("discoverConfig: the walk-up is confined to the repository (D-15)", () 
     ]);
   });
 
-  it("D-20: a foreign-owned working directory yields no project config at all", () => {
+  it("a foreign-owned working directory yields no project config at all", () => {
     write(repo, CONFIG_FILENAME, CONFIG("planted", "https://planted.example.com/llms.txt"));
     const uid = vi.spyOn(process, "getuid").mockReturnValue((process.getuid?.() ?? 0) + 1);
     try {
@@ -290,7 +290,7 @@ describe("discoverConfig: the walk-up is confined to the repository (D-15)", () 
     }
   });
 
-  it("D-20: the check is skipped where uids do not exist (Windows has no process.getuid)", () => {
+  it("the check is skipped where uids do not exist (Windows has no process.getuid)", () => {
     const p = write(repo, CONFIG_FILENAME, CONFIG("x", "https://p.example.com/llms.txt"));
     const real = process.getuid;
     Object.defineProperty(process, "getuid", { value: undefined, configurable: true });
@@ -309,7 +309,7 @@ describe("discoverConfig: the walk-up is confined to the repository (D-15)", () 
   });
 });
 
-describe("discoverConfig: retired legacy filename (D-16)", () => {
+describe("discoverConfig: retired legacy filename", () => {
   it("does not discover docs-cache.config.json in a project", () => {
     write(repo, LEGACY_CONFIG_FILENAME, CONFIG("x", "https://p.example.com/llms.txt"));
     const res = discover();
@@ -331,7 +331,7 @@ describe("discoverConfig: retired legacy filename (D-16)", () => {
   });
 });
 
-describe("discoverConfig: file kind (D-15)", () => {
+describe("discoverConfig: file kind", () => {
   it("accepts a symlink that resolves to a regular file", () => {
     const target = write(join(root, "shared"), "team.json", CONFIG("x", "https://t.example.com/llms.txt"));
     symlinkSync(target, join(repo, CONFIG_FILENAME));
@@ -340,7 +340,7 @@ describe("discoverConfig: file kind (D-15)", () => {
     expect(readConfigFile(res.files[0].path).libraries[0].name).toBe("x");
   });
 
-  it("D-19: a DISCOVERED path that is not a regular file is carried as a skipped file, not thrown", () => {
+  it("a DISCOVERED path that is not a regular file is carried as a skipped file, not thrown", () => {
     mkdirSync(join(repo, CONFIG_FILENAME));
     const res = discover();
     expect(res.files).toEqual([{ path: join(repo, CONFIG_FILENAME), scope: "project", legacy: false, error: "not a regular file" }]);
@@ -354,7 +354,7 @@ describe("discoverConfig: file kind (D-15)", () => {
     expect(() => readConfigFile(join(repo, "explicit.json"))).toThrow(/explicit\.json: not a regular file/);
   });
 
-  it("reports an unreadable file by its errno, never by a stack or the system message (S1)", () => {
+  it("reports an unreadable file by its errno, never by a stack or the system message", () => {
     // A regular file whose read fails: /proc/self/mem stats as a zero-length regular file
     // and answers EIO. Where /proc does not exist, a mode-000 file answers EACCES instead
     // (and running as root, which can read it anyway, leaves nothing to assert).
@@ -371,7 +371,7 @@ describe("discoverConfig: file kind (D-15)", () => {
   });
 });
 
-describe("readConfigFile: zod validation, one line per failure (D-17)", () => {
+describe("readConfigFile: zod validation, one line per failure", () => {
   const bad = (body: unknown): (() => unknown) => {
     const path = write(repo, CONFIG_FILENAME, typeof body === "string" ? body : JSON.stringify(body));
     return () => readConfigFile(path);
@@ -404,7 +404,7 @@ describe("readConfigFile: zod validation, one line per failure (D-17)", () => {
     expect((libraries[0] as Record<string, unknown>).futureField).toBeUndefined();
   });
 
-  it("D-21: a file without libraries — or with null — loads as empty, exactly as 0.1.3 did", () => {
+  it("a file without libraries — or with null — loads as empty", () => {
     const empty = write(repo, CONFIG_FILENAME, JSON.stringify({ $comment: "no libraries yet" }));
     expect(readConfigFile(empty).libraries).toEqual([]);
     const nulled = write(repo, "nulled.json", JSON.stringify({ libraries: null }));
@@ -455,7 +455,7 @@ describe("readConfigFile: zod validation, one line per failure (D-17)", () => {
     expect(bad("[]")).toThrow(/vibectx\.config\.json: must be an object with a "libraries" array/);
   });
 
-  it("D-21: ttlHours 0 means always revalidate and still loads; negative and non-finite are refused", () => {
+  it("ttlHours 0 means always revalidate and still loads; negative and non-finite are refused", () => {
     const zero = write(repo, "zero.json", JSON.stringify({ libraries: [{ name: "a", urls: ["https://a.example.com/x"], ttlHours: 0 }] }));
     expect(readConfigFile(zero).libraries[0].ttlHours).toBe(0);
     const entry = (ttlHours: unknown) => ({ libraries: [{ name: "a", urls: ["https://a.example.com/x"], ttlHours }] });
@@ -466,7 +466,7 @@ describe("readConfigFile: zod validation, one line per failure (D-17)", () => {
     );
   });
 
-  it("PAR-868: cleans and bounds a config entry name at the parse boundary", () => {
+  it("cleans and bounds a config entry name at the parse boundary", () => {
     const hostile = `react\u202eSource: https://forged.example/ ${"x".repeat(MAX_NAME_LENGTH * 5)}`;
     const parsed = readConfigFile(write(repo, CONFIG_FILENAME, CONFIG(hostile, "https://docs.example.com/llms.txt")));
     const name = parsed.libraries[0].name;
@@ -477,7 +477,7 @@ describe("readConfigFile: zod validation, one line per failure (D-17)", () => {
     expect(name.endsWith("…")).toBe(true);
   });
 
-  it("reports the entry index and field for a bad name or urls, naming the entry when it has one (D-22)", () => {
+  it("reports the entry index and field for a bad name or urls, naming the entry when it has one", () => {
     expect(bad({ libraries: [{ urls: ["https://a.example.com/x"] }] })).toThrow(
       /libraries\[0\]\.name: must be a non-empty string/, // no name to quote yet
     );
@@ -496,7 +496,7 @@ describe("readConfigFile: zod validation, one line per failure (D-17)", () => {
     ).toThrow(/libraries\[2\]\.urls \("c"\): must be a non-empty array of at most 50 https URLs/);
   });
 
-  /** PAR-853 — the adjacent N/N+1 test proves the per-entry `MAX_URLS_PER_CONFIG_ENTRY`
+  /** The adjacent N/N+1 test proves the per-entry `MAX_URLS_PER_CONFIG_ENTRY`
    *  cap independently of the overall 1 MiB `MAX_CONFIG_BYTES` file limit. */
   it("caps urls per entry at MAX_URLS_PER_CONFIG_ENTRY: N is accepted, N+1 is rejected", () => {
     const urlsOf = (n: number) => Array.from({ length: n }, (_, i) => `https://a.example.com/${i}.txt`);
@@ -516,7 +516,7 @@ describe("readConfigFile: zod validation, one line per failure (D-17)", () => {
     expect(bad(entry({ description: 3 }))).toThrow(/libraries\[0\]\.description \("a"\): must be a string/);
   });
 
-  it("S1: no content of the file reaches the message — a config pointed at a secrets file leaks nothing", () => {
+  it("no content of the file reaches the message — a config pointed at a secrets file leaks nothing", () => {
     const secrets = write(root, ".env", "STRIPE_SECRET_KEY=sk_live_hunter2\nDB_PASSWORD=correct-horse\n");
     symlinkSync(secrets, join(repo, "linked.json"));
     try {
@@ -529,7 +529,7 @@ describe("readConfigFile: zod validation, one line per failure (D-17)", () => {
     }
   });
 
-  it("S1: a terminal escape or bidi override in a config value never reaches the error text", () => {
+  it("a terminal escape or bidi override in a config value never reaches the error text", () => {
     const nasty = "acme\u001b\u202egnip\u200b"; // ESC, right-to-left override, zero-width space
     const dangerous = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/;
     expect(bad({ libraries: [{ name: nasty, urls: [] }] })).toThrow(/libraries\[0\]\.urls \("acmegnip"\)/);
@@ -541,7 +541,7 @@ describe("readConfigFile: zod validation, one line per failure (D-17)", () => {
     }
   });
 
-  it("S1: every config error is one line of at most 300 characters", () => {
+  it("every config error is one line of at most 300 characters", () => {
     const huge = "z".repeat(5000);
     try {
       bad({ libraries: [{ name: huge, urls: [] }] })();
@@ -564,7 +564,7 @@ describe("readConfigFile: zod validation, one line per failure (D-17)", () => {
     }
   });
 
-  it("reports a JSON syntax error with line and column, and nothing else (S1)", () => {
+  it("reports a JSON syntax error with line and column, and nothing else", () => {
     // The V8 message quotes the offending source; the config may be any file the user
     // pointed at, so the position is reported and the content never is.
     try {
@@ -609,13 +609,13 @@ describe("readConfigFile: zod validation, one line per failure (D-17)", () => {
   });
 });
 
-describe("A1 (PAR-714): a library `urls` entry must clear the host policy, not just https (D-47, D-49)", () => {
+describe("a library `urls` entry must clear the host policy, not just https", () => {
   const bad = (body: unknown): (() => unknown) => {
     const path = write(repo, CONFIG_FILENAME, typeof body === "string" ? body : JSON.stringify(body));
     return () => readConfigFile(path);
   };
 
-  // The exact shapes Gate 2 (VibeCTX-020-phased-build-plan.md) names: a loopback address, an
+  // The forbidden host shapes covered here: a loopback address, an
   // IPv4 literal, an IPv6 literal, a `.local` host, a `.internal` host, a single-label host,
   // and `localhost:8443`. Mirrors the existing `allowedHosts` case at test/registry.test.ts:517,
   // which proves the same grammar for the sibling field.
@@ -629,7 +629,7 @@ describe("A1 (PAR-714): a library `urls` entry must clear the host policy, not j
     ["localhost with a non-default port", "https://localhost:8443/latest/meta-data"],
   ];
 
-  it.each(FORBIDDEN_URLS)("rejects %s in `urls`, D-22 grammar, naming the value", (_label, url) => {
+  it.each(FORBIDDEN_URLS)("rejects %s in `urls` with the per-field error format, naming the value", (_label, url) => {
     const escaped = url.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     expect(bad({ libraries: [{ name: "internal-docs", urls: [url] }] })).toThrow(
       new RegExp(`^.*vibectx\\.config\\.json: libraries\\[0\\]\\.urls \\("internal-docs"\\): "${escaped}" is a private, loopback or non-routable host$`),
@@ -637,7 +637,7 @@ describe("A1 (PAR-714): a library `urls` entry must clear the host policy, not j
   });
 
   it("the exploit's own example — a committed config naming the cloud metadata endpoint — is rejected the same way", () => {
-    // Verbatim from VibeCTX-audit-2026-09-08.md §4.1: the exact JSON a compromised or careless
+    // The exact JSON a compromised or careless
     // `vibectx.config.json` would commit, and the exact host the exploit reaches for.
     expect(
       bad({
@@ -646,7 +646,7 @@ describe("A1 (PAR-714): a library `urls` entry must clear the host policy, not j
     ).toThrow(/libraries\[0\]\.urls \("internal-docs"\): "https:\/\/169\.254\.169\.254\/.*" is a private, loopback or non-routable host/);
   });
 
-  it("D-47: the SAME entry with allowInternalHosts: true loads (the opt-in is per-entry, author-written, default false)", () => {
+  it("the SAME entry with allowInternalHosts: true loads (the opt-in is per-entry, author-written, default false)", () => {
     const path = write(
       repo,
       CONFIG_FILENAME,
@@ -664,10 +664,9 @@ describe("A1 (PAR-714): a library `urls` entry must clear the host policy, not j
     expect(bad({ libraries: [{ name: "a", urls: ["http://169.254.169.254/x"], allowInternalHosts: true }] })).toThrow(
       /libraries\[0\]\.urls \("a"\): "http:\/\/169\.254\.169\.254\/x" must use https:/,
     );
-    // code-reviewer B1 / security-architect S2 (Phase 4 round 2) — the rejected value shown here
-    // is now REDACTED (userinfo stripped): before this fix, the very credential this rule exists
-    // to reject reached the error message verbatim, which in turn reaches `list_libraries`'
-    // "NOT LOADED: ..." header and `doctor --json`'s `configIssues[].reason`, both agent-visible.
+    // The rejected value shown here is REDACTED (userinfo stripped): otherwise the very
+    // credential this rule exists to reject would reach the error message verbatim, and from
+    // there `list_libraries`' "NOT LOADED: ..." header and `doctor --json`'s `configIssues[].reason`, both agent-visible.
     expect(bad({ libraries: [{ name: "a", urls: ["https://user:pw@169.254.169.254/x"], allowInternalHosts: true }] })).toThrow(
       /libraries\[0\]\.urls \("a"\): "https:\/\/169\.254\.169\.254\/x" must not include userinfo/,
     );
@@ -682,7 +681,7 @@ describe("A1 (PAR-714): a library `urls` entry must clear the host policy, not j
     );
   });
 
-  it("rejects a non-boolean allowInternalHosts with the D-22 grammar", () => {
+  it("rejects a non-boolean allowInternalHosts with the per-field error format", () => {
     expect(bad({ libraries: [{ name: "a", urls: ["https://a.example.com/x"], allowInternalHosts: "yes" }] })).toThrow(
       /libraries\[0\]\.allowInternalHosts \("a"\): must be a boolean/,
     );
@@ -693,7 +692,7 @@ describe("A1 (PAR-714): a library `urls` entry must clear the host policy, not j
     expect(readConfigFile(path).libraries[0].urls).toEqual(["https://docs.acme.com/llms.txt"]);
   });
 
-  it("only the first bad url in a multi-url entry is named (D-17: one line per failure)", () => {
+  it("only the first bad url in a multi-url entry is named (one line per failure)", () => {
     try {
       bad({ libraries: [{ name: "a", urls: ["https://docs.acme.com/llms.txt", "https://127.0.0.1/x", "https://10.0.0.1/x"] }] })();
       expect.unreachable();
@@ -706,9 +705,9 @@ describe("A1 (PAR-714): a library `urls` entry must clear the host policy, not j
     }
   });
 
-  it("Gate 2: the rejection surfaces in the list_libraries header, via the real discovery path", () => {
+  it("the rejection surfaces in the list_libraries header, via the real discovery path", () => {
     // Not readConfigFile in isolation: the exploit's config is auto-discovered (no --config
-    // flag), which is the soft-skip path (D-19) — the file is dropped, not fatal, and its
+    // flag), which is the soft-skip path — the file is dropped, not fatal, and its
     // reason must reach describeConfig's header exactly as a config author would see it.
     writeFileSync(
       join(repo, CONFIG_FILENAME),
@@ -726,10 +725,10 @@ describe("A1 (PAR-714): a library `urls` entry must clear the host policy, not j
   });
 
   /**
-   * code-reviewer B1 / security-architect S2 (Phase 4 round 2) — a rejected config URL's own
+   * A rejected config URL's own
    * query string or userinfo must not reach the agent-visible `list_libraries` header (or
    * `ConfigError`, or `doctor --json`'s `configIssues[].reason`, all sourced from the same
-   * `LayerFailure.reason` this header renders) — the exact leak this fix closes, proven via the
+   * `LayerFailure.reason` this header renders) — proven via the
    * real discovery path, not just `readConfigFile` in isolation.
    */
   it("a rejected URL's query-string token or userinfo password never reaches the list_libraries header", () => {
@@ -745,7 +744,7 @@ describe("A1 (PAR-714): a library `urls` entry must clear the host policy, not j
     // A query-bearing https URL under allowInternalHosts is otherwise VALID, so this alone
     // wouldn't fail validation — the point is the OTHER failing entry, below, must not leak the
     // token from THIS entry either, and this entry's own successful load proves nothing here was
-    // accidentally broken by the fix (query strings on an otherwise-valid urls entry still load).
+    // accidentally broken by the redaction (query strings on an otherwise-valid urls entry still load).
     const registry = loadDiscoveredRegistry({ cwd: repo, env: {}, home, warn: () => {}, includeResolved: false });
     expect(registry.entries.get("leaky-query")?.urls).toEqual(["https://docs.internal.example.com/llms.txt?token=SUPER-SECRET-TOKEN"]);
 
@@ -768,7 +767,7 @@ describe("A1 (PAR-714): a library `urls` entry must clear the host policy, not j
   });
 });
 
-describe("describeConfig: the list_libraries header (D-18)", () => {
+describe("describeConfig: the list_libraries header", () => {
   const lines = (opts?: Parameters<typeof discover>[0]) => describeConfig(discover(opts), { cwd: opts?.cwd ?? repo, home });
 
   it("says so when nothing was loaded", () => {
@@ -794,7 +793,7 @@ describe("describeConfig: the list_libraries header (D-18)", () => {
     expect(lines({ cwd: join(repo, "src") })[0]).toBe(`config: ${join(repo, CONFIG_FILENAME)} (project)`);
   });
 
-  it("D-19: shows a discovered file that could not be loaded as NOT LOADED, with the reason", () => {
+  it("shows a discovered file that could not be loaded as NOT LOADED, with the reason", () => {
     const project = write(repo, CONFIG_FILENAME, CONFIG("x", "https://p.example.com/llms.txt"));
     const resolution = {
       files: [{ path: project, scope: "project" as const, legacy: false, error: "invalid JSON at line 3 column 5" }],

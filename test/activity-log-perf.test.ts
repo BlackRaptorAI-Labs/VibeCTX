@@ -3,20 +3,20 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 /**
- * PAR-795 — two claims about `recordActivity`'s read-modify-write cost, both MEASURED here
+ * Two claims about `recordActivity`'s read-modify-write cost, both MEASURED here
  * rather than asserted, following `cache-evict-perf.test.ts`'s (call-counting) and
- * `search-perf.test.ts`'s (wall-clock, printed not bounded — D-37) precedent:
+ * `search-perf.test.ts`'s (wall-clock, printed not bounded) precedent:
  *
  *   1. One call to `recordActivity` reads `activity.json` from disk exactly ONCE, not twice.
- *      Before this item, `newerSchemaVersion`'s own read (`atomic-store.ts`) and
- *      `readActivityEntries`'s read were two separate `readFileSync` + `JSON.parse` passes over
- *      the identical file, on every ordinary retrieval — this pins the fix by counting reads,
+ *      `newerSchemaVersion`'s own read (`atomic-store.ts`) and `readActivityEntries`'s read
+ *      must not be two separate `readFileSync` + `JSON.parse` passes over the identical file,
+ *      on every ordinary retrieval — this pins that by counting reads,
  *      the same "count operations, don't time them" approach `cache-evict-perf.test.ts` uses,
  *      so this cannot go flaky on a loaded machine.
  *   2. The wall-clock cost of a read-modify-write against a file already at
- *      `ACTIVITY_LOG_MAX_ENTRIES` is MEASURED and printed (not bounded — D-37/F-2's own
- *      flakiness lesson applies here too), replacing the old activity-log.ts top-comment's bare,
- *      uncited "~9.6 ms" figure with a number this test file actually produces.
+ *      `ACTIVITY_LOG_MAX_ENTRIES` is MEASURED and printed (not bounded — a wall-clock bound
+ *      would be flaky on a loaded machine), so the cost is a number this test file actually
+ *      produces rather than an uncited figure.
  */
 let activityReadCalls = 0;
 vi.mock("node:fs", async (importOriginal) => {
@@ -51,7 +51,7 @@ afterEach(() => {
 
 const base = { tool: "get_docs" as const, library: "react", outcome: "matched" as const };
 
-describe("recordActivity reads activity.json exactly once per call (PAR-795)", () => {
+describe("recordActivity reads activity.json exactly once per call", () => {
   it("a single call against an already-populated file issues exactly one descriptor read", () => {
     recordActivity(base); // creates the file — first call, nothing to read yet
     expect(activityReadCalls).toBe(0); // no file existed before this call
@@ -91,10 +91,10 @@ describe("recordActivity reads activity.json exactly once per call (PAR-795)", (
     const elapsed = performance.now() - start;
 
     console.log(
-      `[PAR-795 MEASURED] recordActivity read-modify-write at ${ACTIVITY_LOG_MAX_ENTRIES} entries: ${elapsed.toFixed(2)} ms`,
+      `[MEASURED] recordActivity read-modify-write at ${ACTIVITY_LOG_MAX_ENTRIES} entries: ${elapsed.toFixed(2)} ms`,
     );
-    // Not asserted as a bound (D-37/F-2: a wall-clock ceiling here would be exactly the flake
-    // this project has already been burned by once) — the print above is the record.
+    // Not asserted as a bound (a wall-clock ceiling here would be exactly the kind of flake
+    // a loaded machine produces) — the print above is the record.
     expect(Number.isFinite(elapsed)).toBe(true);
   });
 });

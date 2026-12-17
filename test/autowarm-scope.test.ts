@@ -12,13 +12,14 @@ import { resetResolutionWindow, seedResolutionWindowForTest, MAX_RESOLUTIONS_PER
 import { MAX_BACKGROUND_RESOLUTIONS_PER_HOUR } from "../src/limits.js";
 import { startServer } from "../src/server.js";
 import { stubPublicDns } from "./helpers/public-dns.js";
+import { writeLegacyDisclosed } from "./helpers/consent.js";
 
 /**
- * PAR-1048 (final audit L-20; Tom's F11, option a): by default the background autowarm warms only
+ * By default (Tom's decision) the background autowarm warms only
  * the project's own dependencies that match a built-in or configured library, and makes no npm or
  * PyPI request. Unknown dependencies are resolved in the background only when consent is
- * `allowed`, with their own budget (F32). The project is the server's working directory when it
- * holds a supported manifest; the home folder and `/` never count (F12). The full curated warm
+ * `allowed`, with their own budget. The project is the server's working directory when it
+ * holds a supported manifest; the home folder and `/` never count. The full curated warm
  * becomes opt-in (`VIBECTX_AUTOWARM=all`).
  *
  * Every test drives the real server: one `get_docs` for a cached library goes online (starting
@@ -102,9 +103,9 @@ async function run(opts: { cwd: string; env?: NodeJS.ProcessEnv; reg?: Registry;
   }
 }
 
-describe("PAR-1048: autowarm warms the project's own matching dependencies by default", () => {
-  it("PAR-1048 (F11): under disclosed, one built-in match and one unknown dependency: the match is warmed and 0 registry requests are made", async () => {
-    saveConsent("disclosed", "fallback");
+describe("autowarm warms the project's own matching dependencies by default", () => {
+  it("without an explicit Allow (a 0.3.1 \"disclosed\" record), one built-in match and one unknown dependency: the match is warmed and 0 registry requests are made", async () => {
+    writeLegacyDisclosed("fallback");
     writeDeps(["react", "zz-unknown"]);
     const { summary } = await run({ cwd: project });
     expect(docRequests()).toEqual([REACT_URL]); // hono is configured but not a dependency: not warmed
@@ -112,7 +113,7 @@ describe("PAR-1048: autowarm warms the project's own matching dependencies by de
     expect(summary?.attempted).toBe(1);
   });
 
-  it("PAR-1048 (F11): under allowed, the unknown dependency is resolved in the background", async () => {
+  it("under allowed, the unknown dependency is resolved in the background", async () => {
     saveConsent("allowed", "elicitation");
     writeDeps(["react", "zz-unknown"]);
     await run({ cwd: project });
@@ -121,7 +122,7 @@ describe("PAR-1048: autowarm warms the project's own matching dependencies by de
     expect(fetched).toContain("https://zz-unknown.example.com/llms.txt");
   });
 
-  it("PAR-1048 (F12): with the working directory at home or /, autowarm warms nothing, and get_docs still fetches on demand", async () => {
+  it("with the working directory at home or /, autowarm warms nothing, and get_docs still fetches on demand", async () => {
     saveConsent("allowed", "elicitation");
     for (const cwd of [homedir(), "/"]) {
       resetAutowarm();
@@ -143,30 +144,30 @@ describe("PAR-1048: autowarm warms the project's own matching dependencies by de
     }
   });
 
-  it("PAR-1048 (F12): a working directory with no supported manifest warms nothing", async () => {
+  it("a working directory with no supported manifest warms nothing", async () => {
     saveConsent("allowed", "elicitation");
     await run({ cwd: project }); // empty project directory
     expect(docRequests()).toEqual([]);
     expect(registryRequests()).toEqual([]);
   });
 
-  it("PAR-1048: VIBECTX_AUTOWARM=all keeps the full configured warm, as an opt-in", async () => {
-    saveConsent("disclosed", "fallback");
+  it("VIBECTX_AUTOWARM=all keeps the full configured warm, as an opt-in", async () => {
+    writeLegacyDisclosed("fallback");
     writeDeps(["react"]);
     await run({ cwd: project, env: { VIBECTX_AUTOWARM: "all" } });
     expect(docRequests().sort()).toEqual([HONO_URL, REACT_URL]);
     expect(registryRequests()).toEqual([]);
   });
 
-  it("PAR-1048: a bad VIBECTX_AUTOWARM value prints one stderr line and keeps the project default", async () => {
-    saveConsent("disclosed", "fallback");
+  it("a bad VIBECTX_AUTOWARM value prints one stderr line and keeps the project default", async () => {
+    writeLegacyDisclosed("fallback");
     writeDeps(["react"]);
     const { notes } = await run({ cwd: project, env: { VIBECTX_AUTOWARM: "everything" } });
     expect(docRequests()).toEqual([REACT_URL]);
     expect(notes.filter((n) => n.includes("VIBECTX_AUTOWARM"))).toHaveLength(1);
   });
 
-  it("PAR-1048 (F32): background resolution has its own smaller budget, so a person's own resolve_library still works after it", async () => {
+  it("background resolution has its own smaller budget, so a person's own resolve_library still works after it", async () => {
     saveConsent("allowed", "elicitation");
     const unknown = Array.from({ length: 30 }, (_, i) => `zz-dep${i}`);
     writeDeps(unknown);
@@ -186,7 +187,7 @@ describe("PAR-1048: autowarm warms the project's own matching dependencies by de
     expect(resolvedNames.size).toBeLessThanOrEqual(MAX_BACKGROUND_RESOLUTIONS_PER_HOUR);
   });
 
-  it("PAR-1048: a user-config autowarm value wins over the variable, and a bad one keeps the project scope", async () => {
+  it("a user-config autowarm value wins over the variable, and a bad one keeps the project scope", async () => {
     const { autowarmScopeSetting } = await import("../src/autowarm.js");
     const warnings: string[] = [];
     const warn = (m: string) => void warnings.push(m);
@@ -196,7 +197,7 @@ describe("PAR-1048: autowarm warms the project's own matching dependencies by de
     expect(warnings).toHaveLength(1);
   });
 
-  it("PAR-1048: README states the project scope, the allowed-only resolution, its budget, and the all opt-in", () => {
+  it("README states the project scope, the allowed-only resolution, its budget, and the all opt-in", () => {
     const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8");
     const section = readme.match(/\*\*Background revalidation after consent\.\*\*[\s\S]*?(?=\n## )/)?.[0] ?? "";
     expect(section).toContain("the libraries *your\nproject depends on* are fetched in the background");
@@ -210,7 +211,7 @@ describe("PAR-1048: autowarm warms the project's own matching dependencies by de
     expect(readme).not.toContain("background revalidation on startup");
   });
 
-  it("PAR-1048 (F12): a home folder with a stray manifest is still not a project", async () => {
+  it("a home folder with a stray manifest is still not a project", async () => {
     const { autowarmProjectDir } = await import("../src/autowarm.js");
     writeDeps(["react"]);
     expect(autowarmProjectDir(project, "/elsewhere")).toBe(project); // a real project
@@ -218,7 +219,7 @@ describe("PAR-1048: autowarm warms the project's own matching dependencies by de
     expect(autowarmProjectDir("/", "/elsewhere")).toBeUndefined(); // a filesystem root
   });
 
-  it("PAR-1048: a consent deny or reset during background lookups stops the next lookup", async () => {
+  it("a consent deny or reset during background lookups stops the next lookup", async () => {
     for (const change of ["deny", "reset"] as const) {
       saveConsent("allowed", "elicitation");
       resetAutowarm();
@@ -233,36 +234,36 @@ describe("PAR-1048: autowarm warms the project's own matching dependencies by de
     }
   });
 
-  it("PAR-1048: background lookups are reported on the summary line", async () => {
+  it("background lookups are reported on the summary line", async () => {
     saveConsent("allowed", "elicitation");
     writeDeps(["zz-unknown"]);
     const { notes } = await run({ cwd: project });
     expect(notes.join("")).toContain("looked up 1 unknown dependency (1 resolved)");
   });
 
-  it("PAR-1048: a noise-list dependency is neither warmed nor looked up", async () => {
+  it("a noise-list dependency is neither warmed nor looked up", async () => {
     saveConsent("allowed", "elicitation");
     writeDeps(["eslint", "eslint-config-next"]);
     await run({ cwd: project });
     expect(registryRequests()).toEqual([]);
   });
 
-  it("PAR-1048: a dependency matching a library by alias warms that library", async () => {
-    saveConsent("disclosed", "fallback");
+  it("a dependency matching a library by alias warms that library", async () => {
+    writeLegacyDisclosed("fallback");
     writeDeps(["react-dom"]);
     await run({ cwd: project });
     expect(docRequests()).toEqual([REACT_URL]);
   });
 
-  it("PAR-1048: a PyPI manifest's matching dependency is warmed", async () => {
-    saveConsent("disclosed", "fallback");
+  it("a PyPI manifest's matching dependency is warmed", async () => {
+    writeLegacyDisclosed("fallback");
     writeFileSync(join(project, "requirements.txt"), "fastapi==0.110.0\n");
     await run({ cwd: project });
     expect(fetched).toContain(FASTAPI_URL);
     expect(registryRequests()).toEqual([]);
   });
 
-  it("PAR-1048: a dependency matching an auto-resolved record is left alone: not warmed, not looked up", async () => {
+  it("a dependency matching an auto-resolved record is left alone: not warmed, not looked up", async () => {
     saveConsent("allowed", "elicitation");
     writeDeps(["zz-known"]);
     await run({ cwd: project });
@@ -270,8 +271,8 @@ describe("PAR-1048: autowarm warms the project's own matching dependencies by de
     expect(registryRequests()).toEqual([]);
   });
 
-  it("PAR-1048: a bad autowarm setting is reported once per process, from the variable or the user config", async () => {
-    saveConsent("disclosed", "fallback");
+  it("a bad autowarm setting is reported once per process, from the variable or the user config", async () => {
+    writeLegacyDisclosed("fallback");
     writeDeps(["react"]);
     const fromEnv = await run({ cwd: project, env: { VIBECTX_AUTOWARM: "everything" }, afterOnline: async (call) => void (await call("get_docs", { library: "cachedlib" })) });
     expect(fromEnv.notes.filter((n) => n.includes("VIBECTX_AUTOWARM"))).toHaveLength(1);
@@ -280,7 +281,7 @@ describe("PAR-1048: autowarm warms the project's own matching dependencies by de
     expect(fromConfig.notes.filter((n) => n.includes("autowarm in config"))).toHaveLength(1);
   });
 
-  it("PAR-1048 (F12): home is compared by real path, so a symlink to it is still home", async () => {
+  it("home is compared by real path, so a symlink to it is still home", async () => {
     const { autowarmProjectDir } = await import("../src/autowarm.js");
     writeDeps(["react"]);
     const link = join(mkdtempSync(join(tmpdir(), "vibectx-autowarm-scope-link-")), "home-link");
@@ -290,7 +291,7 @@ describe("PAR-1048: autowarm warms the project's own matching dependencies by de
     rmSync(join(link, ".."), { recursive: true, force: true });
   });
 
-  it("PAR-1048: a working directory that cannot be read is reported, not thrown", async () => {
+  it("a working directory that cannot be read is reported, not thrown", async () => {
     const { startAutowarm } = await import("../src/autowarm.js");
     const warnings: string[] = [];
     const summary = await startAutowarm(registry(), {

@@ -2,12 +2,11 @@ import { describe, it, expect } from "vitest";
 import { urlSlug, urlHashFor, libDirName, metaMatchesSlug, metaMatchesUrl, toCacheMeta } from "../src/cache-meta.js";
 
 /**
- * D-71 (PAR-749, Root 1) — direct unit coverage of the injective transforms, independent of
- * any cache read/write behavior exercised elsewhere. The three pairs below are the exact
- * examples PAR-749's own "the two roots" table used to demonstrate the pre-fix collision: every
- * non-alphanumeric character folded to `_`, so these produced the identical slug.
+ * Direct unit coverage of the injective transforms, independent of any cache read/write
+ * behavior exercised elsewhere. The three pairs below collide under a naive slug that folds
+ * every non-alphanumeric character to `_`: each pair would produce the identical slug.
  */
-describe("D-71 (PAR-749, Root 1) — urlSlug is injective", () => {
+describe("urlSlug is injective", () => {
   it.each([
     ["https://x.dev/a-b", "https://x.dev/a_b"],
     ["https://x.dev/api.v1", "https://x.dev/api-v1"],
@@ -33,7 +32,7 @@ describe("D-71 (PAR-749, Root 1) — urlSlug is injective", () => {
   });
 });
 
-describe("D-71 (PAR-749, Root 1) — libDirName is injective", () => {
+describe("libDirName is injective", () => {
   it("two npm names that fold to the same characters no longer share a directory name", () => {
     expect(libDirName("foo.bar")).not.toBe(libDirName("foo_bar"));
   });
@@ -47,7 +46,7 @@ describe("D-71 (PAR-749, Root 1) — libDirName is injective", () => {
   });
 });
 
-describe("PAR-776 (D-74) — toCacheMeta's finalUrl", () => {
+describe("toCacheMeta's finalUrl", () => {
   const url = "https://react.dev/llms.txt";
   const fetchedAt = "2026-01-01T00:00:00.000Z";
 
@@ -68,13 +67,12 @@ describe("PAR-776 (D-74) — toCacheMeta's finalUrl", () => {
     expect(toCacheMeta({ url, fetchedAt, finalUrl: "not a url" })!.url).toBe(url);
   });
 
-  /** Code-reviewer, PAR-776 round 1, B1 / security-architect, PAR-776 round 1, B-1: `finalUrl`
-   *  is used as the same-origin base for `get-docs.ts`'s host-policy check — `link-policy.ts`'s
-   *  `isAllowedLink` grants a document's own host unconditionally — so a value merely SHAPED
-   *  like a URL is not enough, unlike `url` itself. These are the exact rejections that make it
-   *  `sanitizeRemoteUrl`, not `validMetaUrl`: a hand-edited or corrupted `.meta.json` handing a
-   *  caller a hostile "trusted" origin. */
-  it("(code-reviewer/security-architect, PAR-776 round 1, B1/B-1) rejects http, userinfo, and forbidden-host finalUrl values a hostile or corrupted .meta.json could carry", () => {
+  /** `finalUrl` is used as the same-origin base for `get-docs.ts`'s host-policy check —
+   *  `link-policy.ts`'s `isAllowedLink` grants a document's own host unconditionally — so a
+   *  value merely SHAPED like a URL is not enough, unlike `url` itself. These are the exact
+   *  rejections that make it `sanitizeRemoteUrl`, not `validMetaUrl`: a hand-edited or
+   *  corrupted `.meta.json` handing a caller a hostile "trusted" origin. */
+  it("rejects http, userinfo, and forbidden-host finalUrl values a hostile or corrupted .meta.json could carry", () => {
     expect(toCacheMeta({ url, fetchedAt, finalUrl: "http://docs.react.dev/llms.txt" })!.finalUrl).toBeUndefined();
     expect(toCacheMeta({ url, fetchedAt, finalUrl: "https://user:pass@docs.react.dev/llms.txt" })!.finalUrl).toBeUndefined();
     expect(toCacheMeta({ url, fetchedAt, finalUrl: "https://127.0.0.1/llms.txt" })!.finalUrl).toBeUndefined();
@@ -89,7 +87,7 @@ describe("PAR-776 (D-74) — toCacheMeta's finalUrl", () => {
   });
 });
 
-describe("D-71 (PAR-749, Root 1) — metaMatchesSlug (OLD-FORMAT meta: no urlHash, url is raw)", () => {
+describe("metaMatchesSlug (OLD-FORMAT meta: no urlHash, url is raw)", () => {
   const url = "https://react.dev/llms.txt";
   const meta = toCacheMeta({ url, fetchedAt: "2026-01-01T00:00:00.000Z" })!;
 
@@ -105,11 +103,11 @@ describe("D-71 (PAR-749, Root 1) — metaMatchesSlug (OLD-FORMAT meta: no urlHas
 });
 
 /**
- * PAR-806 (Phase 4) — the redesigned `urlSlug`/`metaMatchesSlug`/`metaMatchesUrl` that close the
- * `.meta.json` disk leak while preserving D-71's own collision-resistance and mismatch
- * guarantees. See docs/decisions.md for the full design reasoning (raw-vs-redacted comparison).
+ * `urlSlug`/`metaMatchesSlug`/`metaMatchesUrl` keep a raw URL (and any token in it) out of the
+ * `.meta.json` file on disk while preserving the slug's collision-resistance and mismatch
+ * guarantees: the stored `url` is redacted, and identity is checked against the raw URL's hash.
  */
-describe("PAR-806 — urlHash (Phase 4: cache-meta url privacy)", () => {
+describe("urlHash (cache-meta url privacy)", () => {
   const tokenUrl = "https://docs.internal.example.com/llms.txt?token=super-secret-meta";
   const plainUrl = "https://docs.internal.example.com/llms.txt";
 
@@ -117,7 +115,7 @@ describe("PAR-806 — urlHash (Phase 4: cache-meta url privacy)", () => {
     const slug = urlSlug(tokenUrl);
     expect(slug).not.toContain("super-secret-meta");
     expect(slug).not.toContain("token");
-    // The hash must still distinguish this from the token-free url — D-71's own guarantee
+    // The hash must still distinguish this from the token-free url — the slug's own guarantee
     // that two candidates differing only by query string are different documents.
     expect(urlSlug(tokenUrl)).not.toBe(urlSlug(plainUrl));
     // The PREFIX portion (everything before the final `_<12-hex>`) is identical to what a
@@ -130,9 +128,8 @@ describe("PAR-806 — urlHash (Phase 4: cache-meta url privacy)", () => {
     const good = toCacheMeta({ url: plainUrl, urlHash: urlHashFor(tokenUrl), fetchedAt: "2026-01-01T00:00:00.000Z" });
     expect(good?.urlHash).toBe(urlHashFor(tokenUrl));
     expect(good?.urlHash).toHaveLength(64);
-    // security-architect, Phase 4 round 2, B1 — a 12-character value (what this field held,
-    // wrongly, for one round of this phase) must now be REJECTED as malformed, not accepted:
-    // accepting it would silently resurrect the exact regression this fix closes.
+    // A 12-character value (`urlSlug`'s filename-hash length) must be REJECTED as malformed,
+    // not accepted: accepting it would reduce the identity check to the 48-bit filename hash.
     const twelveChar = toCacheMeta({ url: plainUrl, urlHash: urlHashFor(tokenUrl).slice(0, 12), fetchedAt: "2026-01-01T00:00:00.000Z" });
     expect(twelveChar?.urlHash).toBeUndefined();
     // A malformed urlHash does not drop the whole RECORD (fetchedAt/etc are still real, useful
@@ -147,7 +144,7 @@ describe("PAR-806 — urlHash (Phase 4: cache-meta url privacy)", () => {
   });
 
   /**
-   * security-architect, Phase 4 round 2, B1 — THE REGRESSION TEST FOR THE ACTUAL VULNERABILITY,
+   * THE REGRESSION TEST FOR THE ACTUAL VULNERABILITY,
    * not merely a shape check: proves that sharing `urlSlug`'s own 12-character/48-bit filename
    * hash (exactly what an attacker who ground a forced ~2^48 collision would have) is NOT
    * sufficient to satisfy the identity check — only an exact 64-character digest match is. A
@@ -194,7 +191,7 @@ describe("PAR-806 — urlHash (Phase 4: cache-meta url privacy)", () => {
       expect(metaMatchesUrl(meta, tokenUrl)).toBe(true);
     });
 
-    it("metaMatchesUrl: a negative match for a query-only difference — D-71's own guarantee, preserved", () => {
+    it("metaMatchesUrl: a negative match for a query-only difference — the slug's own guarantee, preserved", () => {
       expect(metaMatchesUrl(meta, "https://docs.internal.example.com/llms.txt?token=DIFFERENT-secret")).toBe(false);
       expect(metaMatchesUrl(meta, plainUrl)).toBe(false); // no query at all
     });

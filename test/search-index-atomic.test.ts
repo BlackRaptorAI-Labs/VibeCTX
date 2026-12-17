@@ -4,11 +4,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 /**
- * PAR-659 — the search index's write discipline and its failure paths, with `node:fs`
+ * The search index's write discipline and its failure paths, with `node:fs`
  * instrumented (the pattern test/cache-atomic.test.ts established). Two things are proved
  * here that a real filesystem cannot show: that the file is written through a temp file and
- * a rename (S4), and that every filesystem failure on this path is a NOTE, never a throw and
- * never a failed search (D-13).
+ * a rename, and that every filesystem failure on this path is a NOTE, never a throw and
+ * never a failed search.
  */
 
 const calls: { op: "write" | "rename"; path: string; to?: string }[] = [];
@@ -22,8 +22,8 @@ vi.mock("node:fs", async (importOriginal) => {
       if (faults.mkdir) throw new Error("EACCES: permission denied, mkdir");
       return fs.mkdirSync(path, opts as never);
     },
-    // PAR-859: `readIndex` now uses `lstatSync`, never `statSync` (which follows a symlink) —
-    // the fault injection below moved to match, so this fixture still exercises the same
+    // `readIndex` uses `lstatSync`, never `statSync` (which follows a symlink) — the fault
+    // injection below targets `lstatSync` to match, so this fixture exercises the same
     // "index file over the byte limit" path through the function's real code path, not a stale
     // mock of a call `readIndex` no longer makes.
     lstatSync: (path: string, opts: unknown) => {
@@ -70,7 +70,7 @@ const AT = "2026-09-06T06:00:00.000Z";
 const DOC = "# Hono\n\n## Streaming\n\nUse streamSSE to send server-sent events.";
 const one = () => new Map([["hono", indexDocument(URL_, DOC, AT)!]]);
 
-describe("search index write discipline (PAR-659, S4)", () => {
+describe("search index write discipline", () => {
   it("writes a temp file in the cache root and renames it over index.json — never in place", () => {
     expect(writeIndex(one())).toBe(true);
     expect(calls.map((c) => c.op)).toEqual(["write", "rename"]);
@@ -80,7 +80,7 @@ describe("search index write discipline (PAR-659, S4)", () => {
     expect(join(calls[1].path, "..")).toBe(join(calls[1].to!, ".."));
   });
 
-  it("a failed rename leaves the previous file intact and no temp file behind (D-13)", () => {
+  it("a failed rename leaves the previous file intact and no temp file behind", () => {
     writeIndex(one());
     const before = readFileSync(searchIndexPath(), "utf8");
     faults.rename = true;
@@ -100,7 +100,7 @@ describe("search index write discipline (PAR-659, S4)", () => {
     expect(existsSync(searchIndexPath())).toBe(false);
   });
 
-  it("D-36: an index file over MAX_INDEX_FILE_BYTES is refused whole, with a problem note", () => {
+  it("an index file over MAX_INDEX_FILE_BYTES is refused whole, with a problem note", () => {
     writeIndex(one());
     expect(readIndex().libraries.size).toBe(1);
     faults.size = MAX_INDEX_FILE_BYTES + 1;
@@ -109,7 +109,7 @@ describe("search index write discipline (PAR-659, S4)", () => {
     expect(problem).toMatch(/over the/);
   });
 
-  it("the incremental hook writes once for a document and never again for the same text (D-34)", () => {
+  it("the incremental hook writes once for a document and never again for the same text", () => {
     indexCachedDocument("hono", URL_, DOC, AT);
     expect(calls.filter((c) => c.op === "rename")).toHaveLength(1);
     calls.length = 0;

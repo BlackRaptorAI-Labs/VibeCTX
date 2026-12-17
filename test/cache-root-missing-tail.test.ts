@@ -4,19 +4,19 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 /**
- * AUDIT-20260921-01 — `pinConfiguredCacheRoot` canonicalises only the EXISTING prefix of a
+ * `pinConfiguredCacheRoot` canonicalises only the EXISTING prefix of a
  * configured cache root and rebuilds the missing tail with `join`. Every tail component except
  * the last is therefore pinned uncanonicalised AND unchecked: `ensureCacheRoot`'s `isSymlinkAt`
  * guards the root leaf only.
  *
  * Consequence: when two or more components of `VIBECTX_CACHE_DIR` do not yet exist, a local
  * process that can write to the nearest existing ancestor can CREATE an intermediate component
- * as a symlink and redirect every cache write outside the pinned root. Unlike the residual
- * recorded for AUDIT-20260920-03, this needs no race: the component never existed, so there is
+ * as a symlink and redirect every cache write outside the pinned root. Unlike swapping an
+ * existing component for a symlink, this needs no race: the component never existed, so there is
  * no check-then-act window to win and nothing to swap.
  *
- * These three cases are red before the fix except the one-missing-component case, which the
- * existing leaf check already covers.
+ * Without the tail check, every case here fails except the one-missing-component case, which
+ * the leaf check alone already covers.
  */
 
 const { cacheRoot, resetCacheRootState, writeCache, libDirName, urlSlug, sweepCacheRootTempFiles } = await import("../src/cache.js");
@@ -55,7 +55,7 @@ function writesEscapeVia(configuredTail: string[], plant: string): boolean {
   return existsSync(join(outside, ...below, libDirName("lib"), `${urlSlug(URL)}.md`));
 }
 
-describe("AUDIT-20260921-01 — a configured cache root whose tail does not yet exist", () => {
+describe("a configured cache root whose tail does not yet exist", () => {
   it("one missing component: the root leaf itself is already guarded by isSymlinkAt", () => {
     expect(writesEscapeVia(["cache"], "cache")).toBe(false);
   });
@@ -69,8 +69,8 @@ describe("AUDIT-20260921-01 — a configured cache root whose tail does not yet 
   });
 });
 
-describe("PAR-1034 (M-4) — the startup temp sweep honours the same pinned-tail refusal", () => {
-  it("PAR-1034: an intermediate tail component planted as a symlink after pinning stops the sweep; temp-shaped files beyond it survive", () => {
+describe("the startup temp sweep honours the same pinned-tail refusal", () => {
+  it("an intermediate tail component planted as a symlink after pinning stops the sweep; temp-shaped files beyond it survive", () => {
     const outside = join(home, "outside");
     mkdirSync(join(outside, "cache"), { recursive: true });
     const canary = join(outside, "cache", "canary.1.1757000000000.tmp");

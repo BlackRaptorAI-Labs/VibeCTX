@@ -19,7 +19,7 @@ describe("redactPathsForWarning", () => {
   });
 });
 
-it("PAR-1043: warning redaction matches complete home and cache path components", () => {
+it("warning redaction matches complete home and cache path components", () => {
   const home = "/example/PATHMARK-home";
   const cache = `${home}/.vibectx`;
   expect(redactPathsForWarning(`failed: ${home}-sibling/notes.txt`, cache, home)).toBe(`failed: ${home}-sibling/notes.txt`);

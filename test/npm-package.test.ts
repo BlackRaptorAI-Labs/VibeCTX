@@ -4,9 +4,9 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, it } from "vitest";
 
-// Decision 23: 0.3.0 ships on npm as well as from source. The published tarball holds only what
+// 0.3.0 ships on npm as well as from source. The published tarball holds only what
 // the server needs to run: package.json, README, LICENSE, the compiled JavaScript, and the
-// audited runtime dependency tree bundled byte-exact (bundleDependencies, 0.1.1).
+// audited runtime dependency tree bundled byte-exact (bundleDependencies).
 const root = fileURLToPath(new URL("..", import.meta.url));
 const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as {
   name: string; private?: boolean; files?: string[]; bin?: Record<string, string>;
@@ -16,7 +16,7 @@ const lock = JSON.parse(readFileSync(join(root, "package-lock.json"), "utf8")) a
   packages: Record<string, { dev?: boolean; optional?: boolean }>;
 };
 
-it("decision 23: package.json is publishable as @blackraptorai/vibectx with a compiled-JavaScript whitelist", () => {
+it("package.json is publishable as @blackraptorai/vibectx with a compiled-JavaScript whitelist", () => {
   expect(pkg.name).toBe("@blackraptorai/vibectx");
   expect(pkg.private).toBeUndefined();
   expect(pkg.files).toEqual(["dist/**/*.js"]);
@@ -31,7 +31,7 @@ const packed = JSON.parse(execFileSync("npm", ["pack", "--dry-run", "--json"], {
   cwd: root, encoding: "utf8", maxBuffer: 64 * 1024 * 1024, timeout: 60_000, stdio: ["ignore", "pipe", "pipe"],
 })) as { name: string; files: { path: string }[] }[];
 
-it("decision 23: npm pack lists only package metadata, docs, compiled JavaScript and the bundled runtime tree", () => {
+it("npm pack lists only package metadata, docs, compiled JavaScript and the bundled runtime tree", () => {
   expect(packed).toHaveLength(1);
   expect(packed[0]!.name).toBe("@blackraptorai/vibectx");
   const paths = packed[0]!.files.map((file) => file.path);
@@ -62,25 +62,25 @@ it("decision 23: npm pack lists only package metadata, docs, compiled JavaScript
   for (const forbidden of [/^test\//, /^src\//, /^docs\//, /^scripts\//, /^verification\//, /\.map$/, /\.d\.ts$/, /\.tgz$/, /(^|\/)\.env/, /AUDIT/i, /^\.vibectx/]) {
     expect(paths.filter((path) => !path.startsWith("node_modules/") && forbidden.test(path)), String(forbidden)).toEqual([]);
   }
-  for (const required of ["package.json", "README.md", "LICENSE", "node_modules/@modelcontextprotocol/sdk/package.json", "node_modules/zod/package.json"]) {
+  for (const required of ["package.json", "README.md", "LICENSE", "node_modules/@modelcontextprotocol/sdk/package.json", "node_modules/zod/package.json", "node_modules/undici/package.json", "node_modules/mdast-util-from-markdown/package.json"]) {
     expect(paths, required).toContain(required);
   }
   // dist/ is a build output; when it exists, the entry point must be in the tarball.
   if (existsSync(join(root, "dist/index.js"))) expect(paths).toContain("dist/index.js");
 });
 
-it("decision 23: the published package declares no install-time scripts (npm would warn about them on every install)", () => {
+it("the published package declares no install-time scripts (npm would warn about them on every install)", () => {
   const scripts = (JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as { scripts?: Record<string, string> }).scripts ?? {};
   expect(Object.keys(scripts).filter((name) => ["preinstall", "install", "postinstall", "prepare"].includes(name))).toEqual([]);
-  // The repository-link check still runs before every build, pack and publish (PAR-1050).
+  // The repository-link check still runs before every build, pack and publish.
   for (const hook of ["prebuild", "prepack"]) expect(scripts[hook], hook).toBe("npm run repository:check");
   expect(scripts.prepublishOnly).toContain("npm run repository:check");
 });
 
-// Decision 24: the bundled dependency tree ships exactly as upstream published it, including any
+// The bundled dependency tree ships exactly as upstream published it, including any
 // test files those packages publish. VibeCTX's own entries (everything outside node_modules/) must
 // contain no tests, fixtures, notes or local data. The exemption is node_modules/ only.
-it("decision 24: VibeCTX's own pack entries (outside node_modules/) contain no tests, fixtures, notes or local data", () => {
+it("VibeCTX's own pack entries (outside node_modules/) contain no tests, fixtures, notes or local data", () => {
   const own = packed[0]!.files.map((file) => file.path).filter((path) => !path.startsWith("node_modules/"));
   expect(own.length).toBeGreaterThan(3);
   const disallowed = [

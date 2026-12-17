@@ -3,11 +3,10 @@ import { readFileSync, readdirSync } from "node:fs";
 import { cleanText, clipText, stripControlBidi } from "../src/text.js";
 
 /**
- * Relocated regex allow-list tripwire (A8 / PAR-721, Move 3). cleanText's control/bidi
- * character class used to live in project-deps.ts, guarded there by a text-scan tripwire
- * (a ReDoS allow-list guard: the project shipped a 0.1.3 hotfix for a ReDoS link regex,
- * and this is the guard against a repeat). The move relocates the pattern to this file,
- * so the guard moves with it -- never trimmed, never left behind on an unguarded module.
+ * Regex allow-list tripwire. cleanText's control/bidi character class lives in text.ts, and
+ * this text-scan tripwire guards it there (a ReDoS allow-list guard: a ReDoS link regex once
+ * needed a hotfix, and this is the guard against a repeat). The guard goes wherever the
+ * pattern goes -- never trimmed, never left behind on an unguarded module.
  */
 describe("text.ts regex allow-list tripwire", () => {
   it("the module's regex literals are exactly the allow-listed control/bidi class", () => {
@@ -17,20 +16,20 @@ describe("text.ts regex allow-list tripwire", () => {
     const literals = [...src.matchAll(/(?:^|[=(,:\s])\/((?:\\.|\[(?:\\.|[^\]\n])*\]|[^/\n\\[])+)\/[gimsuy]*/g)].map((m) => m[1]);
     expect(new Set(literals)).toEqual(
       new Set([
-        "[\\u0000-\\u001f\\u007f-\\u009f\\u061c\\u200b-\\u200f\\u2028\\u2029\\u202a-\\u202e\\u2066-\\u2069\\ufeff\\u{e0000}-\\u{e007f}]", // the one control/bidi class, /gu -- D-48's single shared contract, extended by PAR-870 for U+061C and Unicode Tags
+        "[\\u0000-\\u001f\\u007f-\\u009f\\u061c\\u200b-\\u200f\\u2028\\u2029\\u202a-\\u202e\\u2066-\\u2069\\ufeff\\u{e0000}-\\u{e007f}\\p{Default_Ignorable_Code_Point}\\ufff9-\\ufffb]", // the one control/bidi class, /gu -- the single shared contract, including U+061C and Unicode Tags
       ]),
     );
   });
 });
 
-describe("Phase B — one shared ISO instant validator", () => {
+describe("one shared ISO instant validator", () => {
   it("declares ISO_INSTANT and validIsoInstant only in cache-meta and imports the validator at every other persisted-store use", () => {
     const srcDir = new URL("../src/", import.meta.url);
     const owner = readFileSync(new URL("cache-meta.ts", srcDir), "utf8");
     expect(owner).toMatch(/export const ISO_INSTANT\s*=/);
     expect(owner).toMatch(/export function validIsoInstant\b/);
 
-    // L-33: the stores import the whole check (shape, then a real date), not just the regex.
+    // The stores import the whole check (shape, then a real date), not just the regex.
     for (const name of ["activity-log.ts", "project-store.ts", "search-index.ts", "doctor-store.ts"]) {
       const source = readFileSync(new URL(name, srcDir), "utf8");
       expect(source).toMatch(/import\s*\{[^}]*\bvalidIsoInstant\b[^}]*\}\s*from\s*["']\.\/cache-meta\.js["']/);
@@ -41,10 +40,10 @@ describe("Phase B — one shared ISO instant validator", () => {
 });
 
 /**
- * PAR-785 — the allow-list tripwire above only checks that src/text.ts ITSELF carries exactly
+ * The allow-list tripwire above only checks that src/text.ts ITSELF carries exactly
  * one approved control/bidi character-class regex; nothing stops a DIFFERENT src/*.ts file from
  * reintroducing a second, local copy of that same character class — exactly what src/debug.ts
- * and src/resolved-store.ts used to do before A7/A8 (PAR-720/PAR-721) unified them into this one
+ * and src/resolved-store.ts once did before the class was unified into this one
  * file. This is the repo-wide half of that guard: no OTHER src file may define a character class
  * whose ranges overlap the code points text.ts owns, whatever escape syntax it uses to spell them.
  *
@@ -53,7 +52,7 @@ describe("Phase B — one shared ISO instant validator", () => {
  * a version string" test: scan every src/*.ts file's TEXT (comments stripped, so a stale comment
  * quoting an old pattern cannot fail this), collect `offenders`, assert the array is empty.
  */
-describe("PAR-785 — repo-wide tripwire: only text.ts may own a control/bidi character class", () => {
+describe("repo-wide tripwire: only text.ts may own a control/bidi character class", () => {
   /** One `[lo, hi]` code point range (inclusive on both ends; `lo === hi` for a single point). */
   type Range = [number, number];
 
@@ -121,13 +120,21 @@ describe("PAR-785 — repo-wide tripwire: only text.ts may own a control/bidi ch
     const textTsSource = stripComments(readFileSync(new URL("text.ts", srcDir), "utf8"));
     const textTsLiterals = regexLiterals(textTsSource);
     expect(textTsLiterals).toHaveLength(1);
-    const ownedRanges = parseClassRanges(textTsLiterals[0].slice(1, -1)); // strip the outer [ ]
+    // Decode the complete Unicode class, including property escapes, into exact ranges.
+    const ownedClass = new RegExp(`^${textTsLiterals[0]}$`, "u");
+    const ownedRanges: Range[] = [];
+    for (let cp = 0; cp <= 0x10ffff; cp++) {
+      if (!ownedClass.test(String.fromCodePoint(cp))) continue;
+      const last = ownedRanges[ownedRanges.length - 1];
+      if (last && last[1] === cp - 1) last[1] = cp;
+      else ownedRanges.push([cp, cp]);
+    }
     expect(ownedRanges.length).toBeGreaterThan(0);
 
     const offenders: string[] = [];
     for (const name of readdirSync(srcDir).filter((f) => f.endsWith(".ts") && f !== "text.ts")) {
       let source = stripComments(readFileSync(new URL(name, srcDir), "utf8"));
-      // PAR-785 — named exclusion: src/project-store.ts's own NUL-rejection check
+      // Named exclusion: src/project-store.ts's own NUL-rejection check
       // (`value.includes("\u0000")`) is a single-code-point STRING EQUALITY check (rejecting a
       // value that literally contains a NUL), never a strip/allow-list character CLASS — not
       // the shape this scan exists to catch. It is also not a `/regex/` literal at all, so the
@@ -148,7 +155,7 @@ describe("PAR-785 — repo-wide tripwire: only text.ts may own a control/bidi ch
   });
 });
 
-describe("cleanText (A8 / PAR-721, Move 3 -- moved from project-deps.ts; behaviour unchanged)", () => {
+describe("cleanText", () => {
   const chars = (...codes: number[]): string => codes.map((c) => String.fromCharCode(c)).join("");
 
   it("strips the C0 control range (U+0000-U+001F)", () => {
@@ -169,11 +176,11 @@ describe("cleanText (A8 / PAR-721, Move 3 -- moved from project-deps.ts; behavio
   it("strips a BOM / zero-width no-break space (U+FEFF)", () => {
     expect(cleanText(chars(0xfeff) + "hello")).toBe("hello");
   });
-  it("PAR-870: strips astral Unicode Tags and the Arabic Letter Mark", () => {
+  it("strips astral Unicode Tags and the Arabic Letter Mark", () => {
     const invisible = String.fromCodePoint(0x061c, 0xe0000, 0xe0020, 0xe007e, 0xe007f);
     expect(cleanText(`safe${invisible}text`)).toBe("safetext");
   });
-  it("strips the line/paragraph separators (U+2028/U+2029) -- A7/PAR-720: previously caught only by debug.ts's own copy", () => {
+  it("strips the line/paragraph separators (U+2028/U+2029)", () => {
     expect(cleanText("a" + chars(0x2028, 0x2029) + "b")).toBe("ab");
   });
   it("leaves ordinary text, including punctuation, untouched", () => {
@@ -184,7 +191,7 @@ describe("cleanText (A8 / PAR-721, Move 3 -- moved from project-deps.ts; behavio
   });
 });
 
-describe("clipText -- first direct tests (A8 / PAR-721): zero existed before this move", () => {
+describe("clipText", () => {
   it("returns short text unchanged, no ellipsis", () => {
     expect(clipText("hello", 10)).toBe("hello");
   });
@@ -195,7 +202,7 @@ describe("clipText -- first direct tests (A8 / PAR-721): zero existed before thi
     expect(clipText("hello!", 5)).toBe("hell\u2026");
     expect(clipText("hello!", 5)).toHaveLength(5);
   });
-  it("PAR-871: an even max that cuts through an astral character drops the whole pair", () => {
+  it("an even max that cuts through an astral character drops the whole pair", () => {
     expect(clipText("ab😀c", 4)).toBe("ab…");
   });
   it("cleans control/bidi characters BEFORE measuring length against max", () => {
@@ -222,7 +229,7 @@ describe("clipText -- first direct tests (A8 / PAR-721): zero existed before thi
   });
 });
 
-describe("stripControlBidi -- the one exported binding onto the D-48 class (A7 / PAR-720)", () => {
+describe("stripControlBidi -- the one exported binding onto the shared control/bidi class", () => {
   const chars = (...codes: number[]): string => codes.map((c) => String.fromCharCode(c)).join("");
 
   it("defaults to delete, identically to cleanText", () => {
@@ -233,7 +240,7 @@ describe("stripControlBidi -- the one exported binding onto the D-48 class (A7 /
   it("substitutes the given replacement for every matched character, not just the first", () => {
     expect(stripControlBidi("a" + chars(0x00, 0x9b) + "b", " ")).toBe("a  b");
   });
-  it("U+009B (control sequence introducer) is matched -- the character this issue exists for", () => {
+  it("U+009B (control sequence introducer) is matched", () => {
     expect(stripControlBidi("fast" + chars(0x9b) + "web", " ")).toBe("fast web");
   });
   it("leaves ordinary text untouched with any replacement", () => {

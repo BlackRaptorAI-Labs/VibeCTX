@@ -51,18 +51,40 @@ own range; this is derived from both, not one) — rather than the server itself
 and runs on less. The range excludes three bands a naive floor would have admitted: Node 21.x
 and 22.0.0–22.11.x (`vite`'s own requirement — a plain `>=20.19.0` floor silently admitted
 both) and Node 23.x (`vitest`'s own requirement — a bare `>=22.12.0`, derived from `vite`
-alone, silently admitted this one; "the Node 23 hole," D-80). `engines` now correctly
-documents all three as unsupported (R-1/PAR-829). This is advisory, not enforced: no `.npmrc`
+alone, silently admitted this one; "the Node 23 hole"). `engines` now correctly
+documents all three as unsupported. This is advisory, not enforced: no `.npmrc`
 here sets `engine-strict`, so `npm ci` on an excluded version still only warns (`EBADENGINE`)
-rather than failing — the value of the fix is accuracy of the stated requirement, same as
-D-75's own reasoning for the plain floor it replaces. CI (`.github/workflows/ci.yml`) builds
+rather than failing — the value of the fix is accuracy of the stated requirement, the same
+reasoning as for the plain floor it replaces. CI (`.github/workflows/ci.yml`) builds
 and tests all three supported bands — the **20.19 line**, **22** (resolving to the latest,
-≥22.12), and **24** (resolving to the latest, ≥24.0.0) — but not the excluded bands: the
-manifest documents them as unsupported, and there is nothing supported there for CI to run.
+≥22.12), and **24** (resolving to the latest, ≥24.0.0). It also tests **26** for newer native
+proxy behavior. The excluded bands remain outside CI: the manifest documents them as unsupported,
+and there is nothing supported there for CI to run.
 `test/engines.test.ts` asserts `engines.node` is a `semver` SUBSET of both `vite`'s and
 `vitest`'s own ranges (not merely equal to one of them, and not narrower than either band
 either — a fourth assertion checks the range isn't needlessly tight), so a future dependency
 bump that narrows either range again fails the suite instead of silently reopening a hole.
+
+## Local-source and release checks
+
+Local fixtures must run from a fresh checkout without a warm step. Cover file/HEAD changes,
+missing indexes, symlink escapes, hidden/secret paths, metadata/status filters, citations and
+output budgets. Use `os.tmpdir()` for temporary directories; do not assume a macOS-specific
+path. Keep cache files outside the documentation source and restore all global dispatchers and
+signals changed by a test.
+
+CI runs the complete suite on Ubuntu 24.04 with Node 20.19.x, 22, 24 and 26. It disables
+outbound networking for the suite and separately proves that omitting isolation fails the
+named check. Local `npm test` uses an in-process network guard; it does not create a Linux
+network namespace. `scripts/test-network-off.sh` requires Linux and a normal user. Home-runner
+provisioning uses `scripts/install-home-runner.sh`; it probes staged files before publishing
+the narrowly scoped privileged helper and rolls back a failed installation.
+
+Native proxy tests skip only capabilities absent from their Node runtime. Successful direct
+and proxy fixtures must preserve origin certificate verification, caller routing and
+cancellation. A full CI matrix and both dependency audits must pass before release; document
+runtime-specific skips and any remaining live upstream coverage issues rather than weakening
+assertions. Private development records are excluded by `git archive` and from the npm package.
 
 ## Build, test, lint
 
@@ -97,13 +119,11 @@ check).
   refused, never followed, in discovery, config walk-up and cache eviction; response bodies and
   inputs are bounded. DNS address checks fail open by default; `VIBECTX_STRICT_DNS=1` or
   top-level config `strictDns: true` makes failed/empty/timed-out preliminary lookups fail closed,
-  but does not make the pre-check a connection pin.
+  and successful lookups are pinned to the HTTPS connection with certificate and SNI checks.
 
 ## The project record
 
-See [Design and release decisions](docs/decisions.md) and
-[Known limitations](docs/known-limitations.md). Run [`RELEASING.md`](RELEASING.md)'s pre-tag
-reconciliation checklist before cutting any release tag.
+See [Known limitations](docs/known-limitations.md) for the retained security and release limits.
 
 ## Claim discipline — binding on all text, not just marketing
 

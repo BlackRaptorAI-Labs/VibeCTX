@@ -90,7 +90,7 @@ describe("isAllowedLink (SSRF guard)", () => {
     }
   });
 
-  it("rejects userinfo, IPv6 literals and single-label hosts even when passed as the source (PAR-655 additions)", () => {
+  it("rejects userinfo, IPv6 literals and single-label hosts even when passed as the source", () => {
     expect(isAllowedLink("https://u:p@docs.example.com/x", source)).toBe(false);
     expect(isAllowedLink("https://[::1]/x", source)).toBe(false);
     expect(isAllowedLink("https://[::1]/x", "https://[::1]/llms.txt")).toBe(false);
@@ -165,7 +165,7 @@ describe("fetchLinkedPage redirect enforcement (SSRF guard, post-redirect)", () 
     expect(doc?.content).toBe("# Claude docs");
   });
 
-  describe("resolved entries: primary URLs are content-derived, so their final URL must be https on a public host (PAR-655)", () => {
+  describe("resolved entries: primary URLs are content-derived, so their final URL must be https on a public host", () => {
     const resolved = {
       name: "evil-pkg",
       urls: ["https://evil-pkg.example.com/llms.txt"],
@@ -185,19 +185,19 @@ describe("fetchLinkedPage redirect enforcement (SSRF guard, post-redirect)", () 
       expect(readCache(resolved.name, resolved.urls[0], 999)).toBeUndefined();
     });
 
-    it("still allows a cross-host https redirect to a public host (D-04 preserved)", async () => {
+    it("still allows a cross-host https redirect to a public host", async () => {
       vi.stubGlobal("fetch", vi.fn(async () => responseAt("https://docs.evil-pkg.example.org/llms.txt", "# Docs")));
       expect((await getLibraryDoc(resolved))?.content).toBe("# Docs");
     });
 
-    it("a curated (non-resolved) entry keeps the 0.1.3 behaviour on a cross-host redirect", async () => {
+    it("a curated (non-resolved) entry still follows a cross-host https redirect", async () => {
       vi.stubGlobal("fetch", vi.fn(async () => responseAt("https://mirror.example.org/llms.txt", "# Mirror")));
       expect((await getLibraryDoc({ name: "curated", urls: ["https://docs.example.com/llms.txt"] }))?.content).toBe("# Mirror");
     });
   });
 });
 
-describe("fetchLinkedPage with an allowed-host policy (PAR-655)", () => {
+describe("fetchLinkedPage with an allowed-host policy", () => {
   const source = "https://docs.example.com/llms.txt";
   const policy = { allowedHosts: ["api.example.com", "*.example.org"] };
 
@@ -205,7 +205,7 @@ describe("fetchLinkedPage with an allowed-host policy (PAR-655)", () => {
     const link = "https://api.example.com/v1.md";
     const spy = vi.fn(async () => responseAt(link, "# API v1"));
     vi.stubGlobal("fetch", spy);
-    expect(await fetchLinkedPage("lib", link, source)).toEqual({ status: "refused" }); // no policy → 0.1.3 behaviour
+    expect(await fetchLinkedPage("lib", link, source)).toEqual({ status: "refused" }); // no policy → same-origin only
     expect(spy).not.toHaveBeenCalled();
     const result = await fetchLinkedPage("lib", link, source, 168, false, policy);
     expect(result).toMatchObject({ status: "ok", page: { content: "# API v1", url: link } });
@@ -329,7 +329,7 @@ describe("response byte caps", () => {
   });
 });
 
-describe("offline option (cache-only; PAR-707 doctor --offline)", () => {
+describe("offline option (cache-only; used by doctor --offline)", () => {
   const source = "https://docs.example.com/llms.txt";
   const link = "https://docs.example.com/guide.md";
 
@@ -386,7 +386,7 @@ describe("offline option (cache-only; PAR-707 doctor --offline)", () => {
   });
 });
 
-describe("DocResult.fetchedAt / .stale (A17/PAR-726): every return path states when the document was fetched and whether it is past TTL, not just the staleNote prose", () => {
+describe("DocResult.fetchedAt / .stale: every return path states when the document was fetched and whether it is past TTL, not just the staleNote prose", () => {
   const source = "https://docs.example.com/llms.txt";
   const link = "https://docs.example.com/guide.md";
 
@@ -439,7 +439,7 @@ describe("DocResult.fetchedAt / .stale (A17/PAR-726): every return path states w
   });
 });
 
-describe("PAR-776 (D-74) — DocResult.finalUrl", () => {
+describe("DocResult.finalUrl", () => {
   const source = "https://docs.example.com/llms.txt";
   const link = "https://docs.example.com/guide.md";
 
@@ -529,7 +529,7 @@ describe("etag revalidation", () => {
 
     expect(doc?.content).toBe("# Cached content");
     expect(doc?.staleNote).toBeUndefined();
-    // PAR-744 — the field `refresh.ts` now uses to distinguish a 304 (nothing to drop) from a
+    // The field `refresh.ts` uses to distinguish a 304 (nothing to drop) from a
     // genuine fresh fetch: a byte-identical revalidation must say so, not look like a change.
     expect(doc?.notModified).toBe(true);
     expect(fetchSpy).toHaveBeenCalledTimes(1);
@@ -550,13 +550,13 @@ describe("etag revalidation", () => {
     );
     const doc = await getLibraryDoc(entry);
     expect(doc?.content).toBe("# Fresh content");
-    // PAR-744 — a genuine fresh fetch (a real 200, not a revalidation) must NOT be mistaken
+    // A genuine fresh fetch (a real 200, not a revalidation) must NOT be mistaken
     // for a 304: the field is absent, not false, matching every other optional DocResult flag.
     expect(doc?.notModified).toBeUndefined();
     expect(readCache(entry.name, entry.urls[0], 999)?.meta.etag).toBe('"v2"');
   });
 
-  /** PAR-744 — `fetchLinkedPage` gets the same `notModified` flag `getLibraryDoc` does, for
+  /** `fetchLinkedPage` gets the same `notModified` flag `getLibraryDoc` does, for
    *  the same reason: a followed page revalidated via 304 is not a page that changed. */
   it("fetchLinkedPage: a 304 revalidation sets notModified on the returned page, a fresh 200 does not", async () => {
     const source = "https://docs.example.com/llms.txt";
@@ -576,7 +576,7 @@ describe("etag revalidation", () => {
   });
 });
 
-describe("hop-by-hop redirects (S1): every Location is checked BEFORE it is requested", () => {
+describe("hop-by-hop redirects: every Location is checked BEFORE it is requested", () => {
   const source = "https://docs.example.com/llms.txt";
   const link = "https://docs.example.com/guide.md";
   const policy = { allowedHosts: ["*.example.org"] };
@@ -639,7 +639,7 @@ describe("hop-by-hop redirects (S1): every Location is checked BEFORE it is requ
     expect(readCache("evil", primary, 999)).toBeUndefined();
   });
 
-  it("curated primary (no guard, D-04): cross-host https redirects are followed, but never to http / an IP / localhost", async () => {
+  it("curated primary (no public-final-url guard): cross-host https redirects are followed, but never to http / an IP / localhost", async () => {
     stubOrigin({
       "https://docs.example.com/llms.txt": () => redirect("https://platform.example.org/llms.txt"),
       "https://platform.example.org/llms.txt": "# Moved docs",
@@ -650,12 +650,11 @@ describe("hop-by-hop redirects (S1): every Location is checked BEFORE it is requ
     expect(listenerHits).toEqual([]);
   });
 
-  /** PAR-851 — this test's own behaviour moved. Before PAR-851, a CURATED entry's primary URL
-   *  had no resolved-address preflight at fetch time: the operator-
-   *  configured first request WAS made even to a literal loopback address, and only the
-   *  REDIRECT hop was refused (`hopAllowed` is unconditional; it does not distinguish a
+  /** A CURATED entry's primary URL gets a resolved-address preflight at fetch time, so the
+   *  operator-configured first request is not made to a literal loopback address; `hopAllowed`
+   *  alone would refuse only the REDIRECT hop (it is unconditional; it does not distinguish a
    *  curated primary from any other URL). `loopbackLookup` makes the curated call take the
-   *  real PAR-851 resolved-address refusal path: a curated primary has `publicFinalUrl: false`,
+   *  real resolved-address refusal path: a curated primary has `publicFinalUrl: false`,
    *  so `fetchUrl` rejects its 127.0.0.1 result before `fetch`. A resolved entry has
    *  `publicFinalUrl: true`, so its http literal is refused by `isPublicHttpsUrl` before the
    *  lookup. In both cases `listenerHits` proves no connection was made. See
@@ -671,7 +670,7 @@ describe("hop-by-hop redirects (S1): every Location is checked BEFORE it is requ
     expect(listenerHits).toEqual([]);
   });
 
-  it("PAR-1038: curated loopback primary is refused by the resolved-address policy", async () => {
+  it("curated loopback primary is refused by the resolved-address policy", async () => {
     vi.stubGlobal("fetch", realFetch);
     const start = `http://127.0.0.1:${port}/start`;
     const lookup = vi.fn(async () => [{ address: "127.0.0.1", family: 4 }]);
@@ -680,13 +679,13 @@ describe("hop-by-hop redirects (S1): every Location is checked BEFORE it is requ
     expect(listenerHits).toEqual([]);
   });
 
-  it("PAR-1038: resolved loopback primary is refused by public URL policy before address lookup", async () => {
+  it("resolved loopback primary is refused by public URL policy before address lookup", async () => {
     vi.stubGlobal("fetch", realFetch);
     const start = `http://127.0.0.1:${port}/start`;
-    const lookup = vi.fn(async () => [{ address: "93.184.216.34", family: 4 }]);
-    // Positive control: the same real listener is reachable when only the curated
-    // first-hop address policy applies. The redirect is still refused.
-    expect(await getLibraryDoc({ name: "curated-public-lookup-control", urls: [start] }, { lookup })).toBeUndefined();
+    const lookup = vi.fn(async () => [{ address: "127.0.0.1", family: 4 }]);
+    // Positive control: the real listener is reachable with an explicit internal-host
+    // opt-in and its actual checked address. The redirect is still refused.
+    expect(await getLibraryDoc({ name: "curated-public-lookup-control", urls: [start], allowInternalHosts: true }, { lookup })).toBeUndefined();
     expect(lookup).toHaveBeenCalled();
     expect(listenerHits).toEqual(["GET /start"]);
     lookup.mockClear(); listenerHits = [];
@@ -740,7 +739,7 @@ describe("hop-by-hop redirects (S1): every Location is checked BEFORE it is requ
     expect(await fetchLinkedPage("lib", link, source, 168, false, policy)).toEqual({ status: "refused" });
   });
 
-  it("R1: trailing-dot hosts (localhost., x.internal., x.local., foo.) are refused as redirect targets on the publicFinalUrl path", async () => {
+  it("trailing-dot hosts (localhost., x.internal., x.local., foo.) are refused as redirect targets on the publicFinalUrl path", async () => {
     const primary = "https://evil-pkg.example.com/llms.txt";
     for (const host of ["localhost.", "x.internal.", "x.local.", "foo."]) {
       const spy = stubOrigin({ [primary]: () => redirect(`https://${host}/x`) });
@@ -749,13 +748,12 @@ describe("hop-by-hop redirects (S1): every Location is checked BEFORE it is requ
     }
   });
 
-  /** security-architect, PAR-776 round 1, N-3: `isPublicHttpsUrl` is the redirect path's own
-   *  gate (`hopAllowed`), and was the one URL-trust check in this codebase that didn't reject
-   *  userinfo — unlike `sanitizeRemoteUrl`, `validateLibraryUrl` and `isAllowedLink`. Matters
-   *  more since PAR-776: a redirect target carrying `user:pass@` used to be accepted, then
-   *  PERSISTED (`cache.ts`'s `finalUrl`) and RENDERED (the `Source:` stamp) — not just used and
-   *  discarded the way it was before `finalUrl` existed. */
-  it("(security-architect, PAR-776 round 1, N-3) a redirect target carrying userinfo is refused, not silently accepted", async () => {
+  /** `isPublicHttpsUrl` is the redirect path's own gate (`hopAllowed`) and, like
+   *  `sanitizeRemoteUrl`, `validateLibraryUrl` and `isAllowedLink`, it rejects userinfo. This
+   *  matters because a redirect target is PERSISTED (`cache.ts`'s `finalUrl`) and RENDERED (the
+   *  `Source:` stamp), so a target carrying `user:pass@` would otherwise be stored and shown,
+   *  not just used and discarded. */
+  it("a redirect target carrying userinfo is refused, not silently accepted", async () => {
     const primary = "https://evil-pkg.example.com/llms.txt";
     const spy = stubOrigin({ [primary]: () => redirect("https://user:pass@docs.example.com/x") });
     expect(await getLibraryDoc({ name: "evil", urls: [primary], resolved: resolvedMeta })).toBeUndefined();
@@ -763,7 +761,7 @@ describe("hop-by-hop redirects (S1): every Location is checked BEFORE it is requ
   });
 });
 
-describe("fetchUrl — httpStatus (A16/PAR-725)", () => {
+describe("fetchUrl — httpStatus", () => {
   it("carries the real HTTP status on an ordinary 404 (the 'http-status' miss reason)", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response("nope", { status: 404 })));
     const out = await fetchUrl("https://registry.npmjs.org/does-not-exist/latest", { maxBytes: 1024, publicFinalUrl: true });
@@ -792,13 +790,12 @@ describe("fetchUrl — httpStatus (A16/PAR-725)", () => {
   });
 });
 
-/** PAR-832a — real-site shapes found in the PAR-832 investigation, reproduced as fixtures:
+/** Real-site shapes, reproduced as fixtures:
  *  hono.dev/motion.dev/nextjs.org's non-tutorial pages negotiate `Accept` correctly.
  *  ui.shadcn.com and nextjs.org's `/learn/*` tutorial pages do not (Accept-negotiation alone
- *  reports `unavailable` for those) — see the PAR-838 `.md`-suffix retry describe block below,
- *  which is what actually closes ui.shadcn.com's shape (D-82 in docs/decisions.md has the full
- *  account of the deferral and the rebuild). */
-describe("fetchLinkedPage content negotiation via Accept (PAR-832a)", () => {
+ *  reports `unavailable` for those) — see the `.md`-suffix retry describe block below,
+ *  which is what actually closes ui.shadcn.com's shape. */
+describe("fetchLinkedPage content negotiation via Accept", () => {
   const source = "https://docs.example.com/llms.txt";
   const html = (body = "<!doctype html><html><body>rendered page</body></html>") =>
     new Response(body, { status: 200, headers: { "content-type": "text/html" } });
@@ -835,17 +832,16 @@ describe("fetchLinkedPage content negotiation via Accept (PAR-832a)", () => {
   });
 
   /**
-   * Blocking #3 (review round 2, security-architect — independently reproduced live by the
-   * coordinator with the actual `doctor --library shadcn --json` then `--offline --json`
-   * sequence: online warm gave `followed: 5, dropped: 0, healthy: true`; the SAME cache offline
-   * gave `followed: 0, dropped: 5, healthy: false`). This test exercises the REAL,
+   * Guards a failure seen live with `doctor --library shadcn --json` then `--offline --json`:
+   * online warm gave `followed: 5, dropped: 0, healthy: true`; the SAME cache offline
+   * gave `followed: 0, dropped: 5, healthy: false`. This test exercises the REAL,
    * un-mocked `fetchLinkedPage` — the same stubbed-`fetch` convention every other test in this
    * file already uses, not a `vi.mock` of the function under test — through the exact
-   * online-then-offline sequence the coordinator ran: content that only the `.md` retry
+   * online-then-offline sequence: content that only the `.md` retry
    * successfully fetches must be found OFFLINE too, from the SAME cache directory, with no
    * further network access at all.
    */
-  it("Blocking #3: content that only the .md retry fetches online is found OFFLINE too, from the same cache — the real online-then-offline sequence", async () => {
+  it("content that only the .md retry fetches online is found OFFLINE too, from the same cache — the real online-then-offline sequence", async () => {
     const link = "https://docs.example.com/components/button";
     const onlineSpy = vi.fn(async (url: unknown) => (String(url).endsWith(".md") ? markdown("# Button\n\nUse <Button />.") : html()));
     vi.stubGlobal("fetch", onlineSpy);
@@ -854,14 +850,14 @@ describe("fetchLinkedPage content negotiation via Accept (PAR-832a)", () => {
     expect(online).toMatchObject({ status: "ok", page: { content: "# Button\n\nUse <Button />.", url: `${link}.md` } });
     // Step 2 — the ORIGINAL url's own cache entry never exists (its own fetch never succeeds —
     // that is the whole reason the retry exists); only the retry's does. This is the root cause
-    // Blocking #3 named: an offline read that only ever consulted `link`'s own entry would
+    // of the offline miss: an offline read that only ever consulted `link`'s own entry would
     // always miss.
     expect(readCache("lib", link, 999)).toBeUndefined();
     expect(readCache("lib", `${link}.md`, 999)?.content).toBe("# Button\n\nUse <Button />.");
     // Step 3 — OFFLINE, from the SAME cache, no network at all: a fetch call here would be the
     // test failing for the wrong reason, so it throws rather than silently answering.
     const offlineSpy = vi.fn(async () => {
-      throw new Error("Blocking #3 regression: offline mode must never touch the network");
+      throw new Error("regression: offline mode must never touch the network");
     });
     vi.stubGlobal("fetch", offlineSpy);
     const offline = await fetchLinkedPage("lib", link, source, 999, true);
@@ -885,7 +881,7 @@ describe("fetchLinkedPage content negotiation via Accept (PAR-832a)", () => {
     vi.stubGlobal("fetch", spy);
     const entry = { name: "lib", urls: ["https://docs.example.com/llms.txt"] };
     const doc = await getLibraryDoc(entry);
-    // An HTML response on the PRIMARY path is (unchanged by this item) still a plain miss —
+    // An HTML response on the PRIMARY path is still a plain miss —
     // no candidate URL left, no cache, so the call returns undefined. What this test pins is
     // the REQUEST: exactly one, and it carries no `accept` header.
     expect(doc).toBeUndefined();
@@ -896,17 +892,15 @@ describe("fetchLinkedPage content negotiation via Accept (PAR-832a)", () => {
 });
 
 /**
- * PAR-838 — the standing-stop-rule fixtures. This is the literal proof the `.md`-suffix retry
+ * Proof the `.md`-suffix retry
  * is BOUNDED: a followed link carrying a query string or a fragment, against an origin that
  * answers EVERY path (including the synthesized `.md` one) with HTML, must make EXACTLY TWO
  * requests — the original attempt, then exactly one retry — and report `unavailable`, never
- * loop. The rejected prior submission inferred "is this the retry" from `url.endsWith(".md")`
- * on the WHOLE href, which never matches once a `?query` or `#fragment` follows the mutated
- * pathname, so the guard never fired and the request count was unbounded. These two tests are
- * the ones both prior reviews (code-reviewer, security-architect) named as mandatory, not
- * optional; see this file's own mutation-test note directly below them.
+ * loop. Inferring "is this the retry" from `url.endsWith(".md")` on the WHOLE href never
+ * matches once a `?query` or `#fragment` follows the mutated pathname, so such a guard never
+ * fires and the request count is unbounded. The first two tests below pin that case.
  */
-describe("PAR-838 — .md-suffix retry is bounded even when the followed link carries a query string or fragment", () => {
+describe(".md-suffix retry is bounded even when the followed link carries a query string or fragment", () => {
   const source = "https://docs.example.com/llms.txt";
   const alwaysHtml = () => new Response("<!doctype html><html><body>always html, every path</body></html>", {
     status: 200,
@@ -934,7 +928,7 @@ describe("PAR-838 — .md-suffix retry is bounded even when the followed link ca
     expect(String(spy.mock.calls[1][0])).toBe("https://docs.example.com/guide.md#install");
   });
 
-  it("does not drop the ORIGINAL url's own stale-cache fallback when the retry also fails (compounding defect #2)", async () => {
+  it("does not drop the ORIGINAL url's own stale-cache fallback when the retry also fails", async () => {
     const link = "https://docs.example.com/guide?v=1";
     writeCache("stale-retry-lib", link, "# Old cached guide");
     const before = readCache("stale-retry-lib", link, 999)!.meta.fetchedAt;
@@ -953,8 +947,7 @@ describe("PAR-838 — .md-suffix retry is bounded even when the followed link ca
     }
   });
 
-  // review round 2, security-architect S3 — the exact test that would have caught Blocking #2's
-  // mis-stated worst-case bound directly: a followed link whose ENTIRE redirect chain is itself
+  // Pins the worst-case bound directly: a followed link whose ENTIRE redirect chain is itself
   // redirects (never resolves) exercises BOTH attempts' own full `MAX_REDIRECT_HOPS` chain, not
   // just "two attempts" — total requests is 2 x (1 + MAX_REDIRECT_HOPS), not 2.
   it("a link whose entire redirect chain is redirects (never resolves): total requests stay bounded at 2 x (1 + MAX_REDIRECT_HOPS), matching the corrected worst-case bound, never unbounded", async () => {
@@ -974,9 +967,8 @@ describe("PAR-838 — .md-suffix retry is bounded even when the followed link ca
     vi.stubGlobal("fetch", spy);
     const result = await fetchLinkedPage("lib", link, source);
     expect(result).toEqual({ status: "unavailable" });
-    // Exactly 2 x (1 + MAX_REDIRECT_HOPS) = 12 at MAX_REDIRECT_HOPS=5 — the CORRECTED bound
-    // (review round 2, Blocking #2), not the "2 requests total" the original, mis-stated
-    // comment would have implied.
+    // Exactly 2 x (1 + MAX_REDIRECT_HOPS) = 12 at MAX_REDIRECT_HOPS=5 — each attempt follows
+    // its own full redirect chain, so the bound is not "2 requests total".
     expect(spy).toHaveBeenCalledTimes(2 * (1 + MAX_REDIRECT_HOPS));
     expect(MAX_REDIRECT_HOPS).toBe(5); // pins the constant this arithmetic depends on
   });
@@ -992,14 +984,14 @@ describe("PAR-838 — .md-suffix retry is bounded even when the followed link ca
 });
 
 /**
- * Phase 4 (URL privacy, end to end) — test plan #13: non-regression, broad. Redaction is a
+ * URL privacy, end to end: non-regression, broad. Redaction is a
  * display/storage-only concern; the actual HTTP request must still carry the RAW, query-intact
- * URL exactly as before this phase, for every candidate in the chain — a query string is the
+ * URL, for every candidate in the chain — a query string is the
  * only mechanism this tool has for reaching an authenticated internal endpoint (retrieval.ts's
  * own `sourceStampLine` comment), and redacting it before the request itself would silently
  * break that one real use case rather than merely hide it from output.
  */
-describe("Phase 4 non-regression — redaction never reaches the actual fetch request", () => {
+describe("URL privacy non-regression — redaction never reaches the actual fetch request", () => {
   it("getLibraryDoc sends the RAW, query-intact candidate URL to fetch, unmodified", async () => {
     const tokenUrl = "https://docs.internal.example.com/llms.txt?token=super-secret-fetch";
     const spy = vi.fn(async () => new Response("# Guide", { status: 200, headers: { "content-type": "text/plain" } }));
@@ -1026,14 +1018,14 @@ describe("Phase 4 non-regression — redaction never reaches the actual fetch re
 });
 
 /**
- * PAR-851 — the resolved-address check. Host policy (`isAllowedLink`/`isForbiddenHost`) is
+ * The resolved-address check. Host policy (`isAllowedLink`/`isForbiddenHost`) is
  * TEXTUAL: `attacker.example.com` is not a private hostname string, so it sails through every
  * textual check above. The adjacent public-looking-name test injects a loopback DNS answer
  * and proves refusal before any connection reaches its real listener. Every test here
  * injects a stubbed resolver (`opts.lookup`) rather than depending on live DNS, so this suite
  * stays offline and deterministic.
  */
-describe("PAR-851 — resolved-address check (DNS-rebinding-class gap)", () => {
+describe("resolved-address check (DNS-rebinding-class gap)", () => {
   const publicName = "attacker.example.com";
 
   it("a public-looking name resolving to a LOOPBACK address is refused before any connection reaches a real listener", async () => {
@@ -1145,18 +1137,18 @@ describe("PAR-851 — resolved-address check (DNS-rebinding-class gap)", () => {
     expect(spy).toHaveBeenCalledTimes(1);
   });
 
-  /** PAR-1034 (final audit M-3): a bare-origin config url (no trailing slash) is answered with
-   *  `res.url` in WHATWG form (`…/`). Comparing that against the raw config string made the
-   *  operator's own first URL look like a redirect, and `hopAllowed` refused it as `final-host`.
+  /** A bare-origin config url (no trailing slash) is answered with
+   *  `res.url` in WHATWG form (`…/`). Comparing that against the raw config string would make the
+   *  operator's own first URL look like a redirect, and `hopAllowed` would refuse it as `final-host`.
    *  The stubbed Response carries the runtime's serialised `url`, so no network is used. */
-  describe("PAR-1034: a bare-origin allowInternalHosts url is not refused as its own final host", () => {
+  describe("a bare-origin allowInternalHosts url is not refused as its own final host", () => {
     const answeredAs = (url: string) => {
       const res = new Response("# Internal docs", { status: 200, headers: { "content-type": "text/plain" } });
       Object.defineProperty(res, "url", { value: url });
       return res;
     };
 
-    it("PAR-1034: https://127.0.0.1:<port> with no trailing slash is fetched, not refused as final-host", async () => {
+    it("https://127.0.0.1:<port> with no trailing slash is fetched, not refused as final-host", async () => {
       const spy = vi.fn(async () => answeredAs("https://127.0.0.1:8443/"));
       vi.stubGlobal("fetch", spy);
       const doc = await getLibraryDoc({ name: "acme-bare", urls: ["https://127.0.0.1:8443"], allowInternalHosts: true });
@@ -1164,7 +1156,7 @@ describe("PAR-851 — resolved-address check (DNS-rebinding-class gap)", () => {
       expect(spy).toHaveBeenCalledTimes(1);
     });
 
-    it("PAR-1034: a configured internal url with a #fragment is fetched; res.url carries no fragment", async () => {
+    it("a configured internal url with a #fragment is fetched; res.url carries no fragment", async () => {
       const spy = vi.fn(async () => answeredAs("https://127.0.0.1:8443/docs"));
       vi.stubGlobal("fetch", spy);
       const doc = await getLibraryDoc({ name: "acme-frag", urls: ["https://127.0.0.1:8443/docs#intro"], allowInternalHosts: true });
@@ -1174,7 +1166,7 @@ describe("PAR-851 — resolved-address check (DNS-rebinding-class gap)", () => {
 
     // Identical to the test above except for the host in `res.url`, so the only thing that can
     // turn its success into `undefined` here is the final-host check judging that host.
-    it("PAR-1034 guard: a final url on a different internal host is still refused as final-host", async () => {
+    it("a final url on a different internal host is still refused as final-host", async () => {
       const spy = vi.fn(async () => answeredAs("https://127.0.0.2:8443/"));
       vi.stubGlobal("fetch", spy);
       expect(await getLibraryDoc({ name: "acme-moved", urls: ["https://127.0.0.1:8443"], allowInternalHosts: true })).toBeUndefined();
@@ -1182,7 +1174,7 @@ describe("PAR-851 — resolved-address check (DNS-rebinding-class gap)", () => {
     });
   });
 
-  describe("Tom's extension (docs/decisions.md): allowInternalHosts covers this entry's redirect hops and its own followed links", () => {
+  describe("Tom's extension: allowInternalHosts covers this entry's redirect hops and its own followed links", () => {
     const primary = "https://internal.acme.example.com/index.txt";
     const otherOrigin = "https://other.example.org/private";
     const privateLookup = vi.fn(async () => [{ address: "127.0.0.1", family: 4 }]);
@@ -1218,7 +1210,7 @@ describe("PAR-851 — resolved-address check (DNS-rebinding-class gap)", () => {
       expect(spy).not.toHaveBeenCalled();
     });
 
-    /** security-architect S3 (review round 2) — every OTHER refusal test on the followed-link
+    /** Every OTHER refusal test on the followed-link
      *  path is refused by `isAllowedLink`'s own textual host-admission rule BEFORE the
      *  resolved-address check ever runs (the test right above this one included: cross-origin,
      *  refused by text alone). None of them actually exercise `checkResolvedAddress` on the
@@ -1242,7 +1234,7 @@ describe("PAR-851 — resolved-address check (DNS-rebinding-class gap)", () => {
 });
 
 /**
- * PAR-853 — the whole-operation deadline (`getLibraryDoc`'s `opts.operationDeadlineMs`, a test
+ * The whole-operation deadline (`getLibraryDoc`'s `opts.operationDeadlineMs`, a test
  * seam over the real `OPERATION_DEADLINE_MS`) and the shared fetch-concurrency semaphore
  * (`FETCH_CONCURRENCY_LIMIT`, `fetcher.ts`'s module-level limiter every `fetchUrl` call
  * acquires). Every assertion is on a REQUEST COUNT or an observed-concurrency counter, never on
@@ -1250,7 +1242,7 @@ describe("PAR-851 — resolved-address check (DNS-rebinding-class gap)", () => {
  * deadline fire almost immediately in real time so the tests stay fast, but what is ASSERTED is
  * always "how many requests were issued", not "how long did this take".
  */
-describe("PAR-853 — whole-operation deadline and shared fetch concurrency", () => {
+describe("whole-operation deadline and shared fetch concurrency", () => {
   /** A fetch stub that never resolves on its own — it only settles by rejecting when the
    *  request's own `signal` aborts, exactly like real `fetch()` against a genuinely hung
    *  server. This is what makes "every candidate is slow" a REAL scenario the deadline must
@@ -1270,10 +1262,10 @@ describe("PAR-853 — whole-operation deadline and shared fetch concurrency", ()
     });
   }
 
-  // (code-reviewer B1, round 2) — a fast, injected lookup, the SAME test seam and the SAME
+  // A fast, injected lookup, the SAME test seam and the SAME
   // reason the semaphore test below already uses it: without it, a real `dns.lookup()` runs
   // on Node's libuv threadpool (default 4 slots) and races whatever short, artificial deadline
-  // or timing assertion the test makes — MEASURED by the reviewer at 5.3ms idle but
+  // or timing assertion the test makes — measured at 5.3ms idle but
   // 39.5-337ms under 4-48 concurrent lookups (this test suite's own concurrency saturates that
   // threadpool), comfortably enough to blow past a 15ms `operationDeadlineMs` — or a 500ms
   // liveness margin — before hop 0 even happens, making the assertion a function of machine
@@ -1311,7 +1303,7 @@ describe("PAR-853 — whole-operation deadline and shared fetch concurrency", ()
     const startedAt = Date.now();
     const doc = await getLibraryDoc({ name: "ordinary", urls: ["https://ordinary.example.com/llms.txt"] }, { lookup: fastLookup });
     expect(doc?.content).toBe("# Docs");
-    expect(Date.now() - startedAt).toBeLessThan(500); // liveness margin, not a performance budget (F-2's own convention)
+    expect(Date.now() - startedAt).toBeLessThan(500); // liveness margin, not a performance budget
   });
 
   it(`the shared semaphore never lets more than FETCH_CONCURRENCY_LIMIT (${FETCH_CONCURRENCY_LIMIT}) requests be in flight at once, across M independent getLibraryDoc calls`, async () => {
@@ -1338,11 +1330,11 @@ describe("PAR-853 — whole-operation deadline and shared fetch concurrency", ()
   });
 });
 
-describe("PAR-1044 (final audit I-1, I-2): followed-link length and conditional headers across hosts", () => {
+describe("followed-link length and conditional headers across hosts", () => {
   const publicLookup = async () => [{ address: "93.184.216.34", family: 4 }];
   afterEach(() => vi.unstubAllGlobals());
 
-  it("PAR-1044 (I-1): a followed link longer than the URL length bound is refused before any request", async () => {
+  it("a followed link longer than the URL length bound is refused before any request", async () => {
     const spy = vi.fn(async () => new Response("# page", { status: 200 }));
     vi.stubGlobal("fetch", spy);
     const long = `https://docs.example.com/${"a".repeat(MAX_REMOTE_URL_LENGTH)}`;
@@ -1350,7 +1342,7 @@ describe("PAR-1044 (final audit I-1, I-2): followed-link length and conditional 
     expect(spy).not.toHaveBeenCalled();
   });
 
-  it("PAR-1044 (I-1) guard: a link exactly at the bound is still allowed", () => {
+  it("a link exactly at the bound is still allowed", () => {
     const base = "https://docs.example.com/";
     const atBound = `${base}${"a".repeat(MAX_REMOTE_URL_LENGTH - base.length)}`;
     expect(atBound.length).toBe(MAX_REMOTE_URL_LENGTH);
@@ -1358,7 +1350,7 @@ describe("PAR-1044 (final audit I-1, I-2): followed-link length and conditional 
     expect(isAllowedLink(`${atBound}a`, "https://docs.example.com/llms.txt")).toBe(false);
   });
 
-  it("PAR-1044 (I-1): a redirect Location longer than the bound is refused before it is requested", async () => {
+  it("a redirect Location longer than the bound is refused before it is requested", async () => {
     const start = "https://docs.example.com/start";
     const spy = vi.fn(async (url: unknown) => (String(url) === start
       ? new Response(null, { status: 302, headers: { location: `https://docs.example.com/${"b".repeat(MAX_REMOTE_URL_LENGTH)}` } })
@@ -1368,7 +1360,7 @@ describe("PAR-1044 (final audit I-1, I-2): followed-link length and conditional 
     expect(spy).toHaveBeenCalledTimes(1);
   });
 
-  it("PAR-1044 (I-2): If-None-Match is not sent to a redirect target on another host; a 304 from it is a miss", async () => {
+  it("If-None-Match is not sent to a redirect target on another host; a 304 from it is a miss", async () => {
     const start = "https://docs.example.com/llms.txt";
     const moved = "https://other.example.org/llms.txt";
     const sent: (string | null)[] = [];
@@ -1384,7 +1376,7 @@ describe("PAR-1044 (final audit I-1, I-2): followed-link length and conditional 
     expect(new Headers(spy.mock.calls[1][1]?.headers).get("accept")).toBe("text/markdown");
   });
 
-  it("PAR-1044 (I-2): a validator issued by the redirect target's host is sent there, and its 304 is unchanged", async () => {
+  it("a validator issued by the redirect target's host is sent there, and its 304 is unchanged", async () => {
     const start = "https://docs.example.com/llms.txt";
     const moved = "https://other.example.org/llms.txt";
     const sent: (string | null)[] = [];
@@ -1398,7 +1390,7 @@ describe("PAR-1044 (final audit I-1, I-2): followed-link length and conditional 
     expect(out.status).toBe("not-modified");
   });
 
-  it("PAR-1044 (I-2): with no redirect, a 304 from a host that did not issue the validator is a miss", async () => {
+  it("with no redirect, a 304 from a host that did not issue the validator is a miss", async () => {
     const sent: (string | null)[] = [];
     vi.stubGlobal("fetch", vi.fn(async (_url: unknown, init?: RequestInit) => {
       sent.push(new Headers(init?.headers).get("if-none-match"));
@@ -1409,7 +1401,7 @@ describe("PAR-1044 (final audit I-1, I-2): followed-link length and conditional 
     expect(out.status).toBe("miss");
   });
 
-  it("PAR-1044 (I-2): getLibraryDoc revalidates a cross-host redirected primary with its own validator", async () => {
+  it("getLibraryDoc revalidates a cross-host redirected primary with its own validator", async () => {
     const start = "https://docs.example.com/llms.txt";
     const moved = "https://other.example.org/llms.txt";
     writeCache("i2lib", start, "# Cached docs", '"v1"', moved);
@@ -1424,7 +1416,7 @@ describe("PAR-1044 (final audit I-1, I-2): followed-link length and conditional 
     expect(doc?.staleNote).toBeUndefined(); // revalidated, not served as an unreachable stale copy
   });
 
-  it("PAR-1044 (I-2) guard: a same-host redirect still revalidates with If-None-Match", async () => {
+  it("a same-host redirect still revalidates with If-None-Match", async () => {
     const start = "https://docs.example.com/llms.txt";
     const moved = "https://docs.example.com/v2/llms.txt";
     const sent: (string | null)[] = [];

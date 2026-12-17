@@ -58,8 +58,8 @@ const registry = (): Registry => ({
 
 const byName = (r: WarmReport) => Object.fromEntries(r.dependencies.map((d) => [d.name, d]));
 
-describe("PAR-1034 (M-4): runWarm's startup sweep through the live caller", () => {
-  it("PAR-1034: runWarm with VIBECTX_CACHE_DIR as a symlink deletes no temp-shaped file in the link target", async () => {
+describe("runWarm's startup sweep through the live caller", () => {
+  it("runWarm with VIBECTX_CACHE_DIR as a symlink deletes no temp-shaped file in the link target", async () => {
     const outside = realpathSync(mkdtempSync(join(tmpdir(), "vibectx-warm-outside-")));
     try {
       const canary = join(outside, "canary.1.1757000000000.tmp");
@@ -79,7 +79,7 @@ describe("PAR-1034 (M-4): runWarm's startup sweep through the live caller", () =
   });
 });
 
-describe("runWarm (PAR-656)", () => {
+describe("runWarm", () => {
   it("cached / already fresh / resolved+cached / unresolved / denied / unreachable, all in one run; record written", async () => {
     writeCache("react", REACT_URL, "# React fresh");
     writePackageJson({ react: "19", hono: "4", elysia: "1", "zz-nothing": "1", "@types/node": "22" });
@@ -109,7 +109,7 @@ describe("runWarm (PAR-656)", () => {
     expect(rows.react).toEqual({ name: "react", ecosystem: "npm", source: "package.json", library: "react", status: "already fresh", url: REACT_URL });
     expect(rows.hono).toEqual({ name: "hono", ecosystem: "npm", source: "package.json", library: "hono", status: "cached", url: HONO_URL });
     expect(rows.elysia).toMatchObject({ library: "elysia", status: "resolved+cached", url: "https://raw.githubusercontent.com/elysiajs/elysia/HEAD/README.md" });
-    // A16/PAR-725: warm always restricts resolvePackage to the manifest's own ecosystem, so
+    // warm always restricts resolvePackage to the manifest's own ecosystem, so
     // a genuine 404 there already answers "does not exist in npm" in full.
     expect(rows["zz-nothing"]).toMatchObject({ status: "not found" });
     expect(rows["zz-nothing"].note).toMatch(/npm: no metadata/);
@@ -129,10 +129,10 @@ describe("runWarm (PAR-656)", () => {
     expect(record?.warmedAt).toBe(report.generatedAt);
   });
 
-  /** PAR-815/PAR-806 (Phase 4) — one fix (`project-store.ts`'s `makeWarmRow`) closes both: the
+  /** One function (`project-store.ts`'s `makeWarmRow`) redacts both: the
    *  `url` column `formatWarmTable`/`warm_project`/`warm --json` all render, AND the on-disk
    *  project record (`<cacheRoot>/projects/<hash>.json`) `writeProjectRecord` persists. */
-  it("PAR-815/PAR-806: a token-bearing cached url is redacted in the report AND in the on-disk project record", async () => {
+  it("a token-bearing cached url is redacted in the report AND in the on-disk project record", async () => {
     const internalUrl = "https://docs.internal.example.com/llms.txt?token=super-secret-warm";
     const reg: Registry = { entries: new Map([["acme", { name: "acme", urls: [internalUrl] }]]) };
     writeCache("acme", internalUrl, "# Acme");
@@ -142,7 +142,7 @@ describe("runWarm (PAR-656)", () => {
     expect(row.url).toBe("https://docs.internal.example.com/llms.txt");
     expect(row.url).not.toContain("super-secret-warm");
     expect(formatWarmTable(report)).not.toContain("super-secret-warm");
-    // The disk artifact itself (PAR-806) — read raw, not through `readProjectRecord`'s own
+    // The disk artifact itself — read raw, not through `readProjectRecord`'s own
     // redacting `toWarmRow`, so this proves the SECRET IS NOT ON DISK, not merely that a reader
     // happens to clean it on the way back out.
     const onDisk = readFileSync(projectRecordPath(project), "utf8");
@@ -295,7 +295,7 @@ describe("runWarm (PAR-656)", () => {
     expect(formatWarmTable(report)).toContain("0/0 dependencies cached");
   });
 
-  it("R-2 / D-13: a project record that cannot be written is a warn line and a report note, never a failed run", async () => {
+  it("a project record that cannot be written is a warn line and a report note, never a failed run", async () => {
     writeCache("react", REACT_URL, "# React fresh");
     writePackageJson({ react: "19" });
     writeFileSync(join(cache, "projects"), "not a directory", "utf8"); // mkdir of <cacheRoot>/projects fails
@@ -310,7 +310,7 @@ describe("runWarm (PAR-656)", () => {
     expect(formatWarmTable(report)).toMatch(/note: project record not written: /);
   });
 
-  it("K2/D-13: a record refused because a NEWER schema owns the file is a report note as well as a stderr line", async () => {
+  it("a record refused because a NEWER schema owns the file is a report note as well as a stderr line", async () => {
     writeCache("react", REACT_URL, "# React fresh");
     writePackageJson({ react: "19" });
     mkdirSync(join(cache, "projects"), { recursive: true });
@@ -338,7 +338,7 @@ describe("runWarm (PAR-656)", () => {
     expect(byName(report).hono).toMatchObject({ status: "cached" });
   });
 
-  it("PAR-1009: an online cache failure offers a reviewed report without a local path", async () => {
+  it("an online cache failure offers a reviewed report without a local path", async () => {
     writePackageJson({ react: "19" });
     stubFetch({ [REACT_URL]: "# React" });
     writeFileSync(join(cache, libDirName("react")), "not a directory", "utf8");
@@ -353,7 +353,7 @@ describe("runWarm (PAR-656)", () => {
     } finally { cwd.mockRestore(); }
   });
 
-  it("PAR-1009: an offline cache miss is expected and never offers a bug report", async () => {
+  it("an offline cache miss is expected and never offers a bug report", async () => {
     writePackageJson({ react: "19" });
     const fetchSpy = stubFetch({});
     const cwd = vi.spyOn(process, "cwd").mockReturnValue(project);
@@ -366,7 +366,7 @@ describe("runWarm (PAR-656)", () => {
     } finally { cwd.mockRestore(); }
   });
 
-  it("S-C: a run sweeps orphan temp files out of the cache directories first", async () => {
+  it("a run sweeps orphan temp files out of the cache directories first", async () => {
     writeCache("react", REACT_URL, "# React fresh");
     mkdirSync(join(cache, "projects"), { recursive: true });
     const orphans = [join(cache, "resolved.json.4242.1757000000000.tmp"), join(cache, "projects", "abc.json.4242.1757000000000.tmp"), join(cache, libDirName("react"), "page.md.4242.1757000000000.tmp")];
@@ -401,9 +401,8 @@ describe("runWarm (PAR-656)", () => {
         return new Response("# doc", { status: 200, headers: { "content-type": "text/plain" } });
       }),
     );
-    // CI-hardening round 3 — the exact bug class round 2 fixed in fetcher.test.ts/server.test.ts/
-    // autowarm.test.ts, reproduced live on GitHub Actions (all three Node bands) for this file:
-    // without an injected `lookup`, each of the 10 fake `libN.example.com` hostnames triggers a
+    // The same bug class as in fetcher.test.ts/server.test.ts/autowarm.test.ts, reproduced live
+    // on GitHub Actions (all three Node bands) for this file: without an injected `lookup`, each of the 10 fake `libN.example.com` hostnames triggers a
     // REAL `dns.lookup()` on Node's 4-slot libuv threadpool, racing this test's own 5 ms mocked-
     // fetch window and desynchronising when each of the 4 concurrently-scheduled warms actually
     // reaches `fetch()` — undercounting `peak` under real DNS latency/load, deterministically on
@@ -419,7 +418,7 @@ describe("runWarm (PAR-656)", () => {
 });
 
 describe("formatWarmTable / warmToolText", () => {
-  it("PAR-989: model-visible warm notes omit filesystem paths while CLI notes retain diagnostics", async () => {
+  it("model-visible warm notes omit filesystem paths while CLI notes retain diagnostics", async () => {
     writePackageJson({ react: "19" });
     const base = await runWarm(registry(), { dir: project, offline: true });
     const report = {
@@ -465,7 +464,7 @@ describe("formatWarmTable / warmToolText", () => {
     expect(text).toContain("note: requirements.txt: -r missing.txt not found; skipped");
   });
 
-  it("D-19: a skipped discovered config file is a note in --json and in the text report", async () => {
+  it("a skipped discovered config file is a note in --json and in the text report", async () => {
     // The whole point of `warm` is "your stack's docs are on disk". A run that quietly used
     // the shipped defaults, because the project's committed config was skipped, must not
     // read as a clean run — and `--json` consumers never see the stderr line.
@@ -484,7 +483,7 @@ describe("formatWarmTable / warmToolText", () => {
     writeCache("react", REACT_URL, "# React fresh");
     writePackageJson({ react: "19" });
     stubFetch({});
-    const cwd = vi.spyOn(process, "cwd").mockReturnValue(project); // D-10: the tool reads cwd or beneath
+    const cwd = vi.spyOn(process, "cwd").mockReturnValue(project); // the tool reads cwd or beneath
     try {
       const text = await warmToolText(registry(), project);
       expect(text).toMatch(/^vibectx warm · /);
@@ -519,8 +518,8 @@ describe("formatWarmTable / warmToolText", () => {
   });
 });
 
-describe("rework conditions (PAR-656 R1 / R3 / D-10 / K1 / Q1)", () => {
-  it("K1: every row's keys come in the documented order name, ecosystem, source, library?, status, url?, note?, failedAt?", async () => {
+describe("runWarm report rows, flags and containment", () => {
+  it("every row's keys come in the documented order name, ecosystem, source, library?, status, url?, note?, failedAt?", async () => {
     writeCache("react", REACT_URL, "# React fresh");
     writePackageJson({ react: "19", "zz-nothing": "1", eslint: "9" });
     stubFetch({});
@@ -534,7 +533,7 @@ describe("rework conditions (PAR-656 R1 / R3 / D-10 / K1 / Q1)", () => {
     expect(Object.keys(byName(report)["zz-nothing"])).toEqual(["name", "ecosystem", "source", "status", "note", "failedAt"]);
   });
 
-  it("K-2: the report's schema version IS the project record's — one constant, so the two can never drift", async () => {
+  it("the report's schema version IS the project record's — one constant, so the two can never drift", async () => {
     expect(WARM_SCHEMA_VERSION).toBe(PROJECT_RECORD_SCHEMA_VERSION);
     writeCache("react", REACT_URL, "# React fresh");
     writePackageJson({ react: "19" });
@@ -544,7 +543,7 @@ describe("rework conditions (PAR-656 R1 / R3 / D-10 / K1 / Q1)", () => {
     expect(JSON.parse(readFileSync(projectRecordPath(project), "utf8")).schemaVersion).toBe(WARM_SCHEMA_VERSION);
   });
 
-  it("Q1: warm fetches ONLY the primary document — an index-like primary with links is cached and none of its links are requested", async () => {
+  it("warm fetches ONLY the primary document — an index-like primary with links is cached and none of its links are requested", async () => {
     const INDEX = "# Hono\n- [Routing](https://hono.dev/docs/routing.md)\n- [Middleware](https://hono.dev/docs/middleware.md)\n- [Helpers](https://hono.dev/docs/helpers.md)";
     writePackageJson({ hono: "4" });
     const spy = stubFetch({ [HONO_URL]: INDEX, "https://hono.dev/docs/routing.md": "# Routing" });
@@ -554,7 +553,7 @@ describe("rework conditions (PAR-656 R1 / R3 / D-10 / K1 / Q1)", () => {
     expect(readCache("hono", HONO_URL, 168)?.content).toBe(INDEX);
   });
 
-  it("R3: a name the project record shows `unresolved` within the last 24 h is `unresolved (recent)` and spends no resolution slot; --force retries; after 24 h it retries", async () => {
+  it("a name the project record shows `unresolved` within the last 24 h is `unresolved (recent)` and spends no resolution slot; --force retries; after 24 h it retries", async () => {
     writePackageJson({ "zz-nothing": "1" });
     const spy = stubFetch({});
     let t = Date.parse("2026-09-06T10:00:00Z");
@@ -584,7 +583,7 @@ describe("rework conditions (PAR-656 R1 / R3 / D-10 / K1 / Q1)", () => {
     expect(spy).toHaveBeenCalledTimes(1);
   });
 
-  it("R3: the memo is per ecosystem+name and never applies to names that later resolve or become curated", async () => {
+  it("the memo is per ecosystem+name and never applies to names that later resolve or become curated", async () => {
     writePackageJson({ elysia: "1" });
     let t = Date.parse("2026-09-06T10:00:00Z");
     const now = () => new Date(t);
@@ -604,7 +603,7 @@ describe("rework conditions (PAR-656 R1 / R3 / D-10 / K1 / Q1)", () => {
     expect(byName(await runWarm(reg, { dir: project, now })).elysia.status).toBe("cached");
   });
 
-  it("R1 / D-11: a manifest whose ecosystem differs from the entry's evident ecosystem gets a note; same ecosystem gets none", async () => {
+  it("a manifest whose ecosystem differs from the entry's evident ecosystem gets a note; same ecosystem gets none", async () => {
     writeFileSync(join(project, "pyproject.toml"), '[project]\ndependencies = ["stripe", "httpx"]\n', "utf8");
     writeFileSync(join(project, "package.json"), JSON.stringify({ dependencies: { stripe: "16", httpx: "1" } }), "utf8");
     const reg = loadRegistry(undefined, { includeResolved: false });
@@ -625,7 +624,7 @@ describe("rework conditions (PAR-656 R1 / R3 / D-10 / K1 / Q1)", () => {
     // A config entry has no evident ecosystem: no note either way.
     const cfg: Registry = { entries: new Map([["stripe", { name: "stripe", urls: ["https://docs.stripe.com/llms-full.txt"] }]]) };
     const cfgReport = await runWarm(cfg, { dir: project, offline: true });
-    // PAR-782 — `.every(...)` over a possibly-empty `.filter(...)` passes vacuously if every
+    // `.every(...)` over a possibly-empty `.filter(...)` passes vacuously if every
     // "stripe" row disappeared (an equally real regression): assert there is at least one row
     // to check before asserting the property holds across all of them.
     const cfgStripeRows = cfgReport.dependencies.filter((r) => r.name === "stripe");
@@ -633,12 +632,12 @@ describe("rework conditions (PAR-656 R1 / R3 / D-10 / K1 / Q1)", () => {
     expect(cfgStripeRows.every((r) => r.note === undefined)).toBe(true);
   });
 
-  it("PAR-836/D-90: `warm --force` also forces a document refresh — a curated urls reorder is picked up without deleting the cache or waiting out the TTL", async () => {
+  it("`warm --force` also forces a document refresh — a curated urls reorder is picked up without deleting the cache or waiting out the TTL", async () => {
     // The reproduction: an entry is cached under URL A (the OLD winning candidate). A curated
     // fix reorders `urls` so a DIFFERENT candidate, B, is now first — but the cache is still
-    // fresh under A, so an ordinary warm serves A forever (up to the full TTL). Before this
-    // item, `--force` did not help: it only bypassed the R3 recent-resolution-failure memo,
-    // never `getLibraryDoc`'s own cache-first fast path.
+    // fresh under A, so an ordinary warm serves A forever (up to the full TTL). `--force` must
+    // bypass `getLibraryDoc`'s own cache-first fast path too, not only the recent-resolution-
+    // failure memo.
     const oldUrl = "https://x.example.com/old-broken-candidate.txt";
     const newUrl = "https://x.example.com/new-fixed-candidate.txt";
     writeCache("acme", oldUrl, "# Old, broken candidate content");
@@ -661,7 +660,7 @@ describe("rework conditions (PAR-656 R1 / R3 / D-10 / K1 / Q1)", () => {
     expect(readCache("acme", newUrl, 168)?.content).toBe("# New, fixed candidate content");
   });
 
-  it("PAR-836/D-90: --force with --offline still never touches the network (D-13 unchanged)", async () => {
+  it("--force with --offline still never touches the network", async () => {
     const url = "https://x.example.com/doc.txt";
     writeCache("acme", url, "# Cached content");
     const reg: Registry = { entries: new Map([["acme", { name: "acme", urls: [url] }]]) };
@@ -672,12 +671,12 @@ describe("rework conditions (PAR-656 R1 / R3 / D-10 / K1 / Q1)", () => {
     expect(spy).not.toHaveBeenCalled();
   });
 
-  it("Q-3 / S3: ESC, C1, bidi and zero-width characters reach neither the table, nor the tool text, nor the --json report", async () => {
+  it("ESC, C1, bidi and zero-width characters reach neither the table, nor the tool text, nor the --json report", async () => {
     // Everything cleanText strips, minus the newline the renderers legitimately join lines with.
     const CONTROLS = /[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/;
     const HOSTILE = "boom\u001b[31mx\u009f\u202ey\u200bz";
-    const CLEAN = "boom[31mxyz";
-    // Route 1: a seeded project record — the R3 memo copies the previous run's note into this run's row.
+    const CLEAN = "boomxyz";
+    // Route 1: a seeded project record — the recent-resolution-failure memo copies the previous run's note into this run's row.
     //
     // `failedAt` MUST be relative to the real clock, not a hard-coded date. The warmToolText
     // assertion below takes no `now` injection, so it reads the wall clock: a fixed timestamp
@@ -706,7 +705,7 @@ describe("rework conditions (PAR-656 R1 / R3 / D-10 / K1 / Q1)", () => {
     const memo = report.dependencies.find((d) => d.name === "zz-nothing")!;
     expect(memo.status).toBe("unresolved (recent)");
     expect(memo.note).toContain(CLEAN); // cleaned, not dropped
-    expect(report.manifests).toContain("requirements-[31mred.txt");
+    expect(report.manifests).toContain("requirements-red.txt");
 
     const table = formatWarmTable(report);
     expect(table).toContain(CLEAN);
@@ -727,15 +726,15 @@ describe("rework conditions (PAR-656 R1 / R3 / D-10 / K1 / Q1)", () => {
     expect(CONTROLS.test(json)).toBe(false); // bidi / zero-width survive JSON.stringify unescaped
     expect(json).not.toMatch(/\\u00(1b|9f)/); // a control character would appear escaped
     expect(json).toContain(CLEAN);
-    expect(json).toContain("requirements-[31mred.txt");
+    expect(json).toContain("requirements-red.txt");
   });
 
-  it("N-4/PAR-722: the D-11 ecosystem note survives a structuredClone of the registry", async () => {
-    // The bug this replaced: evidentEcosystem used to call an entry "the npm package" only
-    // when its `urls` array WAS (===, not deep equality) a DEFAULT_REGISTRY entry's array — a
-    // structuredClone deep-copies arrays, so that reference-identity check could never survive
-    // one, and would have silently stopped emitting the D-11 note with no test failure. Now
-    // evidentEcosystem reads the entry's own `ecosystem` field, which a clone carries by value.
+  it("the ecosystem note survives a structuredClone of the registry", async () => {
+    // The trap: an evidentEcosystem that called an entry "the npm package" only when its `urls`
+    // array WAS (===, not deep equality) a DEFAULT_REGISTRY entry's array could never survive a
+    // structuredClone, which deep-copies arrays, and would silently stop emitting the ecosystem
+    // note with no test failure. evidentEcosystem reads the entry's own `ecosystem` field, which
+    // a clone carries by value.
     writeFileSync(join(project, "pyproject.toml"), '[project]\ndependencies = ["stripe"]\n', "utf8");
     const cloned: Registry = structuredClone(loadRegistry(undefined, { includeResolved: false }));
     writeCache("stripe", "https://docs.stripe.com/llms-full.txt", "# Stripe");
@@ -743,13 +742,13 @@ describe("rework conditions (PAR-656 R1 / R3 / D-10 / K1 / Q1)", () => {
     const row = report.dependencies.find((r) => r.name === "stripe" && r.ecosystem === "pypi");
     expect(row).toMatchObject({ library: "stripe", status: "already fresh", note: "curated entry is the npm package" });
 
-    // A config entry still has no evident ecosystem (D-63: `ecosystem` is not config-settable) —
+    // A config entry still has no evident ecosystem (`ecosystem` is not config-settable) —
     // that survives the clone too, cloned or not.
     const cfg = join(project, "vibectx.config.json");
     writeFileSync(cfg, JSON.stringify({ libraries: [{ name: "stripe", urls: ["https://docs.stripe.com/llms-full.txt"] }] }), "utf8");
     const cfgClone: Registry = structuredClone(loadRegistry(cfg, { includeResolved: false }));
     const cfgReport = await runWarm(cfgClone, { dir: project, offline: true });
-    // PAR-782 — `.find(...)?.note` alone passes vacuously if the row itself is missing (an
+    // `.find(...)?.note` alone passes vacuously if the row itself is missing (an
     // equally real regression this must catch): assert the row EXISTS first, then assert its
     // `note` field specifically.
     const cfgRow = cfgReport.dependencies.find((r) => r.name === "stripe" && r.ecosystem === "pypi");
@@ -757,7 +756,7 @@ describe("rework conditions (PAR-656 R1 / R3 / D-10 / K1 / Q1)", () => {
     expect(cfgRow?.note).toBeUndefined();
   });
 
-  it("D-10: warmToolText (the MCP tool) accepts only the server's working directory or a directory beneath it", async () => {
+  it("warmToolText (the MCP tool) accepts only the server's working directory or a directory beneath it", async () => {
     writePackageJson({ react: "19" });
     writeCache("react", REACT_URL, "# React fresh");
     stubFetch({});
@@ -775,7 +774,7 @@ describe("rework conditions (PAR-656 R1 / R3 / D-10 / K1 / Q1)", () => {
     }
   });
 
-  describe("S-A / D-10 amended: containment is decided on REAL paths", () => {
+  describe("containment is decided on REAL paths", () => {
     const CANARY = "zz-canary-outside-cwd";
     let outside: string;
     beforeEach(() => {
@@ -801,7 +800,7 @@ describe("rework conditions (PAR-656 R1 / R3 / D-10 / K1 / Q1)", () => {
       expect(spy).not.toHaveBeenCalled();
     });
 
-    it("S-A: a NON-EXISTENT path under a symlinked subdirectory is refused on the real path, and discovery never runs", async () => {
+    it("a NON-EXISTENT path under a symlinked subdirectory is refused on the real path, and discovery never runs", async () => {
       writePackageJson({ react: "19" });
       symlinkSync(outside, join(project, "link"));
       // runWarm's very first act is to sweep the cache's orphan temp files. A planted orphan
@@ -875,12 +874,12 @@ describe("rework conditions (PAR-656 R1 / R3 / D-10 / K1 / Q1)", () => {
 });
 
 /**
- * PAR-659 · D-34 — "autowarm/warm should leave a usable index behind". The point is not that a
+ * "autowarm/warm should leave a usable index behind". The point is not that a
  * file appears: it is that the FIRST `search` after a warm is already the fast path, so a vibe
  * coder who runs `vibectx warm` and immediately asks a question does not pay for tokenizing
  * their whole stack.
  */
-describe("warm leaves a usable cross-library search index behind (PAR-659, D-34)", () => {
+describe("warm leaves a usable cross-library search index behind", () => {
   it("indexes each dependency's primary document, fetched or already fresh", async () => {
     writeCache("react", REACT_URL, "# React\n\n## Effects\n\nuseEffect cleanup runs on unmount.");
     writePackageJson({ react: "19", hono: "4" });
@@ -910,7 +909,7 @@ describe("warm leaves a usable cross-library search index behind (PAR-659, D-34)
     expect(out.groups[0].library).toBe("hono");
   });
 
-  it("PAR-659 R1: a NEWLY RESOLVED library is indexed too — the branch the caller-side hook missed", async () => {
+  it("a NEWLY RESOLVED library is indexed too — the branch the caller-side hook missed", async () => {
     // `warm`'s `resolved+cached` branch never reached `indexWarmed`: the document was fetched
     // inside `resolvePackage`, so the library was cached and UNINDEXED, and every search until
     // the next warm re-tokenized it. The hook now sits at that single writer instead.
@@ -938,7 +937,7 @@ describe("warm leaves a usable cross-library search index behind (PAR-659, D-34)
   });
 });
 
-describe("A11/PAR-724 — a manifest-pinned exact version threads through to resolvePackage", () => {
+describe("a manifest-pinned exact version threads through to resolvePackage", () => {
   it("an exact pin (package.json, no range operator) resolves via the version-matched chain; the row carries no fallback note", async () => {
     const versionUrl = "https://raw.githubusercontent.com/elysiajs/elysia/refs/tags/v1.2.3/README.md";
     writePackageJson({ elysia: "1.2.3" });
@@ -953,7 +952,7 @@ describe("A11/PAR-724 — a manifest-pinned exact version threads through to res
     expect(row.note).toBeUndefined();
   });
 
-  it("PAR-821: a registered entry without an exact-pin mapping says the pin was not checked", async () => {
+  it("a registered entry without an exact-pin mapping says the pin was not checked", async () => {
     const versionUrl = "https://raw.githubusercontent.com/elysiajs/elysia/refs/tags/v1.2.3/README.md";
     writePackageJson({ elysia: "1.2.3" });
     stubFetch({
@@ -965,7 +964,7 @@ describe("A11/PAR-724 — a manifest-pinned exact version threads through to res
     expect(byName(await runWarm(reg, { dir: project })).elysia.status).toBe("resolved+cached");
     const installed = reg.entries.get("elysia")!;
     // An older persisted/configured entry may lack a pin map. Its fresh latest document
-    // must retain PAR-821's explicit unchecked-pin note; mapped pins have a separate test.
+    // must retain the explicit unchecked-pin note; mapped pins have a separate test.
     delete installed.versionedDocuments;
     writeCache("elysia", installed.urls[0], "# Elysia (already cached, unversioned)");
     const spy = stubFetch({});
@@ -977,7 +976,7 @@ describe("A11/PAR-724 — a manifest-pinned exact version threads through to res
     expect(spy).not.toHaveBeenCalled();
   });
 
-  it("PAR-1031: a later offline warm reuses the cached document for its exact registered pin", async () => {
+  it("a later offline warm reuses the cached document for its exact registered pin", async () => {
     const versionUrl = "https://raw.githubusercontent.com/elysiajs/elysia/refs/tags/v1.2.3/README.md";
     writePackageJson({ elysia: "1.2.3" });
     stubFetch({
@@ -1005,7 +1004,7 @@ describe("A11/PAR-724 — a manifest-pinned exact version threads through to res
     expect(spy).not.toHaveBeenCalled();
   });
 
-  it("(security-architect, A11/PAR-724 round 2, T-2) a hostile path-traversal version in a COMMITTED pyproject.toml — the one path that bypasses the MCP schema entirely — never produces a refs/tags fetch; warm proceeds as if unpinned", async () => {
+  it("a hostile path-traversal version in a COMMITTED pyproject.toml — the one path that bypasses the MCP schema entirely — never produces a refs/tags fetch; warm proceeds as if unpinned", async () => {
     writeFileSync(
       join(project, "pyproject.toml"),
       '[tool.poetry.dependencies]\nelysia = "../../../../evil/repo/HEAD"\n',
@@ -1022,7 +1021,7 @@ describe("A11/PAR-724 — a manifest-pinned exact version threads through to res
     expect(urls.some((u) => u.includes("refs/tags") || u.includes("/evil/repo/"))).toBe(false);
   });
 
-  it("a range (^1.2.3) is never treated as a pin — resolvePackage gets no version, identical to before A11", async () => {
+  it("a range (^1.2.3) is never treated as a pin — resolvePackage gets no version, identical to an unpinned dependency", async () => {
     writePackageJson({ elysia: "^1.2.3" });
     stubFetch({
       "https://registry.npmjs.org/elysia/latest": { homepage: "https://elysiajs.com", repository: "https://github.com/elysiajs/elysia" },
@@ -1034,7 +1033,7 @@ describe("A11/PAR-724 — a manifest-pinned exact version threads through to res
     expect(row.note).toBeUndefined();
   });
 
-  it("an exact pin with no versioned document anywhere: resolved via the unversioned fallback, and the row's note states the substitution (D-50, never silent)", async () => {
+  it("an exact pin with no versioned document anywhere: resolved via the unversioned fallback, and the row's note states the substitution (never silent)", async () => {
     writePackageJson({ elysia: "9.9.9" });
     stubFetch({
       "https://registry.npmjs.org/elysia/latest": { homepage: "https://elysiajs.com", repository: "https://github.com/elysiajs/elysia" },
@@ -1048,7 +1047,7 @@ describe("A11/PAR-724 — a manifest-pinned exact version threads through to res
   });
 });
 
-describe("A16/PAR-725 — the 'not found' status is distinct from 'unresolved'", () => {
+describe("the 'not found' status is distinct from 'unresolved'", () => {
   it("both registries genuinely 404 for an unrestricted lookup: 'not found', not 'unresolved' — WARM_STATUSES includes it", async () => {
     // warm always restricts resolvePackage to the manifest's own ecosystem, so this exercises
     // the npm-scoped existence claim ("does not exist in npm"), the only one warm can ever reach.
@@ -1056,15 +1055,14 @@ describe("A16/PAR-725 — the 'not found' status is distinct from 'unresolved'",
     stubFetch({});
     const report = await runWarm(registry(), { dir: project });
     const row = byName(report)["zz-genuinely-nothing"];
-    // The signal lives in the STATUS column itself (warm's own surface per PAR-725's four
-    // required surfaces) — the row's `note` stays the raw attempt log, same shape as an
+    // The signal lives in the STATUS column itself (warm's own surface) — the row's `note` stays the raw attempt log, same shape as an
     // "unresolved" row's note always has been.
     expect(row.status).toBe("not found");
     expect(row.note).toMatch(/no metadata \(404 \(not found\)\)/);
     expect(warmExitCode(report)).toBe(1); // a "not found" row is not cached, same as "unresolved"
   });
 
-  it("--json's schemaVersion reflects the bump this new status required (K3)", async () => {
+  it("--json's schemaVersion reflects the bump this new status required", async () => {
     writePackageJson({ "zz-genuinely-nothing": "1" });
     stubFetch({});
     const report = await runWarm(registry(), { dir: project });
@@ -1078,5 +1076,38 @@ describe("A16/PAR-725 — the 'not found' status is distinct from 'unresolved'",
     const report = await runWarm(registry(), { dir: project });
     const text = formatWarmTable(report);
     expect(text).toMatch(/zz-genuinely-nothing\s+—\s+not found/);
+  });
+});
+
+describe("warm matches a manifest pin for resolved packages only, by exact release", () => {
+  it("a curated entry's per-major versionUrls are never read: a pinned major still warms the latest docs, with the unchecked-pin note", async () => {
+    const latest = "https://curated.example.com/llms.txt";
+    const major6 = "https://v6.curated.example.com/llms.txt";
+    writePackageJson({ curated: "6.19.2" });
+    const spy = stubFetch({ [latest]: "# Curated (latest)", [major6]: "# Curated 6" });
+    const reg: Registry = { entries: new Map([["curated", { name: "curated", urls: [latest], versionUrls: { "6": [major6] } }]]) };
+    const row = byName(await runWarm(reg, { dir: project })).curated;
+    expect(row).toMatchObject({ library: "curated", status: "cached", url: latest });
+    expect(row.note).toMatch(/version 6\.19\.2 pinned, but not checked/);
+    expect(spy.mock.calls.map(([url]) => String(url))).not.toContain(major6);
+  });
+
+  it("a pinned document is used for its exact release only: another patch of the same major gets the latest docs", async () => {
+    const latest = "https://elysiajs.com/llms.txt";
+    const v123 = "https://raw.githubusercontent.com/elysiajs/elysia/refs/tags/v1.2.3/README.md";
+    writeCache("elysia", latest, "# Elysia (latest)");
+    writeCache("elysia", v123, "# Elysia 1.2.3");
+    const reg = (): Registry => ({ entries: new Map([["elysia", { name: "elysia", urls: [latest], versionedDocuments: [{ version: "1.2.3", url: v123 }] }]]) });
+    const spy = stubFetch({});
+
+    writePackageJson({ elysia: "1.2.3" });
+    const exact = byName(await runWarm(reg(), { dir: project, offline: true })).elysia;
+    expect(exact).toMatchObject({ status: "already fresh", url: v123 });
+
+    writePackageJson({ elysia: "1.2.4" });
+    const other = byName(await runWarm(reg(), { dir: project, offline: true })).elysia;
+    expect(other).toMatchObject({ status: "already fresh", url: latest });
+    expect(other.note).toMatch(/version 1\.2\.4 pinned, but not checked/);
+    expect(spy).not.toHaveBeenCalled();
   });
 });

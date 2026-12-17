@@ -1,5 +1,5 @@
 import { REPO_API_URL, REPO_URL } from "./repository.js";
-/** C5: an explicitly enabled, one-shot read of the public GitHub Releases endpoint. */
+/** An explicitly enabled, one-shot read of the public GitHub Releases endpoint. */
 export const RELEASES_URL = `${REPO_API_URL}/releases/latest`;
 const RELEASE_PAGE = `${REPO_URL}/releases/tag/`;
 const MAX_RELEASE_BYTES = 65_536;

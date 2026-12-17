@@ -18,7 +18,7 @@ import { dispatchCli } from "../src/cli.js";
 import { stubPublicDns } from "./helpers/public-dns.js";
 
 /**
- * Q2 (PAR-656): the real McpServer over an in-memory transport — the tool list, a tool
+ * The real McpServer over an in-memory transport — the tool list, a tool
  * call answered while the autowarm holds a fetch open, the `warming…` marker, and the
  * autowarm's start / opt-out / abort-on-close, all without a process or stdio.
  */
@@ -34,7 +34,7 @@ afterEach(() => {
   delete process.env.VIBECTX_CACHE_DIR;
   rmSync(dir, { recursive: true, force: true });
   vi.unstubAllGlobals();
-  // Q2 (PAR-657): the done-when case spies process.cwd(); restoring it here means a failure
+  // The committed-config case spies process.cwd(); restoring it here means a failure
   // inside that test cannot leave every later file running against a temp directory.
   vi.restoreAllMocks();
 });
@@ -48,7 +48,7 @@ const registry = (): Registry => ({
   ]),
 });
 
-describe("PAR-1009: human-reviewed MCP bug report", () => {
+describe("human-reviewed MCP bug report", () => {
   const args = { operation: "get_docs", where: "network", errorClass: "NetworkError", techStack: [{ kind: "language", name: "TypeScript" }] };
 
   it("turns an unexpected transport startup failure into a path-free report offer", async () => {
@@ -91,7 +91,7 @@ describe("PAR-1009: human-reviewed MCP bug report", () => {
 
   it("offers for a resolver outage, not for a confirmed unknown package", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response("upstream unavailable", { status: 503 })));
-    const { client, started, call } = await connect(registry(), { VIBECTX_NO_AUTOWARM: "1" });
+    const { client, started, call } = await connectWithElicitation(registry(), true); // registry lookups need an explicit Allow
     try {
       const response = await call("resolve_library", { name: "synthetic-package" });
       expect(response).toContain("report-bug");
@@ -108,7 +108,7 @@ describe("PAR-1009: human-reviewed MCP bug report", () => {
 
   it("offers when get_docs implicit package resolution fails during a registry outage", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response("upstream unavailable", { status: 503 })));
-    const { client, started, call } = await connect(registry(), { VIBECTX_NO_AUTOWARM: "1" });
+    const { client, started, call } = await connectWithElicitation(registry(), true); // registry lookups need an explicit Allow
     try {
       const response = await call("get_docs", { library: "synthetic-package" });
       expect(response).toContain("Could not resolve");
@@ -232,7 +232,7 @@ async function connectWithElicitation(reg: Registry, allow: boolean | "decline" 
   return { client, started, call, elicitation };
 }
 
-describe("PAR-1002: first network access consent", () => {
+describe("first network access consent", () => {
   it("consent read checks regular-file type before the bounded read", () => {
     const source = readFileSync(new URL("../src/consent.ts", import.meta.url), "utf8");
     const regularAt = source.indexOf("if (!isRegularFile(path)) return undefined;");
@@ -334,7 +334,7 @@ describe("PAR-1002: first network access consent", () => {
     }
   });
 
-  it("a client without elicitation sees a one-time fallback disclosure", async () => {
+  it("a client without elicitation sees the disclosure once in every process, and nothing is saved", async () => {
     writeCache("react", REACT_URL, "# React docs");
     const { client, call } = await connect(registry(), { VIBECTX_NO_AUTOWARM: "1" });
     try {
@@ -343,50 +343,52 @@ describe("PAR-1002: first network access consent", () => {
       expect(first).toContain("Network access disclosure:");
       expect(first).toContain("dependency names and pinned versions");
       expect(first).toContain("package-provided documentation sites");
-      expect(first).toContain("vibectx consent reset");
+      expect(first).toContain("vibectx consent allow");
       expect(second).not.toContain("Network access disclosure:");
+      expect(existsSync(join(dir, "consent.json"))).toBe(false);
     } finally {
       await client.close();
     }
     const restarted = await connect(registry(), { VIBECTX_NO_AUTOWARM: "1" });
     try {
-      expect(await restarted.call("get_docs", { library: "react" })).not.toContain("Network access disclosure:");
+      expect(await restarted.call("get_docs", { library: "react" })).toContain("Network access disclosure:");
     } finally {
       await restarted.client.close();
     }
   });
 
-  it("cancel is remembered as disclosed and does not prompt again", async () => {
+  it("cancel is not now: cache-only, nothing saved, and the next network call asks again", async () => {
     writeCache("react", REACT_URL, "# React docs");
     const { client, call, elicitation } = await connectWithElicitation(registry(), "cancel");
     try {
-      expect(await call("get_docs", { library: "react" })).toContain("Network access disclosure:");
-      expect(await call("get_docs", { library: "react" })).not.toContain("Network access disclosure:");
-      expect(elicitation).toHaveBeenCalledTimes(1);
-      expect(JSON.parse(readFileSync(join(dir, "consent.json"), "utf8"))).toMatchObject({ network: "disclosed", via: "fallback" });
+      expect(await call("get_docs", { library: "react" })).toContain("Network access was not granted");
+      expect(await call("get_docs", { library: "react" })).toContain("Network access was not granted");
+      expect(elicitation).toHaveBeenCalledTimes(2);
+      expect(existsSync(join(dir, "consent.json"))).toBe(false);
     } finally {
       await client.close();
     }
   });
 
-  it("malformed accept content falls back to a remembered disclosure", async () => {
+  it("malformed accept content is not now: cache-only and nothing saved", async () => {
     writeCache("react", REACT_URL, "# React docs");
     const { client, call, elicitation } = await connectWithElicitation(registry(), "malformed");
     try {
-      expect(await call("get_docs", { library: "react" })).toContain("Network access disclosure:");
+      expect(await call("get_docs", { library: "react" })).toContain("Network access was not granted");
       expect(elicitation).toHaveBeenCalledTimes(1);
-      expect(JSON.parse(readFileSync(join(dir, "consent.json"), "utf8"))).toMatchObject({ network: "disclosed", via: "fallback" });
+      expect(existsSync(join(dir, "consent.json"))).toBe(false);
     } finally {
       await client.close();
     }
   });
 
-  it("a never-answering client falls back after the injected request timeout", async () => {
+  it("a never-answering client is not now after the injected request timeout", async () => {
     writeCache("react", REACT_URL, "# React docs");
     const { client, call, elicitation } = await connectWithElicitation(registry(), "hang", 20);
     try {
-      expect(await call("get_docs", { library: "react" })).toContain("Network access disclosure:");
+      expect(await call("get_docs", { library: "react" })).toContain("Network access was not granted");
       expect(elicitation).toHaveBeenCalledTimes(1);
+      expect(existsSync(join(dir, "consent.json"))).toBe(false);
     } finally {
       await client.close();
     }
@@ -396,7 +398,7 @@ describe("PAR-1002: first network access consent", () => {
     writeCache("react", REACT_URL, "# React docs");
     const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
     const timed = await startServer(registry(), serverTransport, { env: { VIBECTX_NO_AUTOWARM: "1" }, consentTimeoutMs: 37 });
-    const caller = new Client({ name: "timeout-option-probe", version: "0" });
+    const caller = new Client({ name: "timeout-option-probe", version: "0" }, { capabilities: { elicitation: {} } });
     let observedTimeout: number | undefined;
     const optionSpy = vi.spyOn(timed.server.server, "elicitInput").mockImplementation(async (_params, options) => {
       observedTimeout = options?.timeout;
@@ -405,7 +407,7 @@ describe("PAR-1002: first network access consent", () => {
     try {
       await caller.connect(clientTransport);
       const result = await caller.callTool({ name: "get_docs", arguments: { library: "react" } });
-      expect(JSON.stringify(result)).toContain("Network access disclosure:");
+      expect(JSON.stringify(result)).toContain("Network access was not granted");
       expect(optionSpy).toHaveBeenCalledTimes(1);
       expect(observedTimeout).toBe(37);
     } finally {
@@ -497,7 +499,7 @@ describe("PAR-1002: first network access consent", () => {
     for (let i = 0; i < 6; i++) many.entries.set(`lib${i}`, { name: `lib${i}`, urls: [`https://lib${i}.example.com/llms.txt`] });
     const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
     const started = await startServer(many, serverTransport, {
-      env: { VIBECTX_AUTOWARM: "all" }, // PAR-1048: the six libraries are not project dependencies
+      env: { VIBECTX_AUTOWARM: "all" }, // the six libraries are not project dependencies
       warn: (message) => notes.push(message),
       autowarmFetchDoc: async (entry) => {
         calls.push(entry.name);
@@ -628,12 +630,12 @@ describe("buildServer", () => {
     const client = new Client({ name: "probe", version: "0" });
     await client.connect(clientTransport);
     const tools = (await client.listTools()).tools.map((t) => t.name).sort();
-    expect(tools).toEqual(["doctor", "get_docs", "list_libraries", "refresh", "report_bug", "resolve_library", "search", "warm_project"]);
+    expect(tools).toEqual(["doctor", "get_docs", "list_documents", "list_libraries", "refresh", "report_bug", "resolve_library", "search", "warm_project"]);
     expect(autowarmStatus().started).toBe(false); // buildServer alone never warms
     await client.close();
   });
 
-  it("S-B / D-12: warm_project's input schema is `dir` only — `force` is a CLI flag, not a model-callable one", async () => {
+  it("warm_project's input schema is `dir` only — `force` is a CLI flag, not a model-callable one", async () => {
     const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
     const server = buildServer(registry());
     await server.connect(serverTransport);
@@ -646,14 +648,14 @@ describe("buildServer", () => {
   });
 });
 
-describe("PAR-989: MCP responses do not disclose personal filesystem paths", () => {
+describe("MCP responses do not disclose personal filesystem paths", () => {
   const stubHonoFetch = () => vi.stubGlobal("fetch", vi.fn(async (url: unknown) => {
     if (String(url) === "https://registry.npmjs.org/hono/latest") return new Response(JSON.stringify({ homepage: "https://hono.dev" }), { status: 200, headers: { "content-type": "application/json" } });
     if (String(url) === "https://hono.dev/llms-full.txt") return new Response("# Hono\n\nPublic docs.", { status: 200, headers: { "content-type": "text/plain" } });
     return new Response("not found", { status: 404 });
   }));
 
-  it("PAR-1003: doctor hides the activity-log path after a get_docs call", async () => {
+  it("doctor hides the activity-log path after a get_docs call", async () => {
     const url = "https://hono.dev/llms-full.txt";
     writeCache("hono", url, "# Hono\n\nPublic docs.");
     const reg: Registry = { entries: new Map([["hono", { name: "hono", urls: [url] }]]) };
@@ -668,10 +670,10 @@ describe("PAR-989: MCP responses do not disclose personal filesystem paths", () 
     }
   });
 
-  it("PAR-1003: get_docs hides a newer-schema resolved store path", async () => {
+  it("get_docs hides a newer-schema resolved store path", async () => {
     writeFileSync(join(dir, "resolved.json"), JSON.stringify({ schemaVersion: 99, entries: [] }), "utf8");
     stubHonoFetch();
-    const { client, call } = await connect({ entries: new Map() }, { VIBECTX_NO_AUTOWARM: "1" });
+    const { client, call } = await connectWithElicitation({ entries: new Map() }, true); // registry lookups need an explicit Allow
     try {
       const out = await call("get_docs", { library: "hono" });
       expect(out).toContain("resolution not saved");
@@ -682,14 +684,14 @@ describe("PAR-989: MCP responses do not disclose personal filesystem paths", () 
     }
   });
 
-  it("PAR-1003: get_docs hides a symlinked configured cache-root path", async () => {
+  it("get_docs hides a symlinked configured cache-root path", async () => {
     const real = join(dir, "real");
     const link = join(dir, "PATHMARK-link");
     mkdirSync(real);
     symlinkSync(real, link);
     process.env.VIBECTX_CACHE_DIR = link;
     stubHonoFetch();
-    const { client, call } = await connect({ entries: new Map() }, { VIBECTX_NO_AUTOWARM: "1" });
+    const { client, call } = await connectWithElicitation({ entries: new Map() }, true); // registry lookups need an explicit Allow
     try {
       const out = await call("get_docs", { library: "hono" });
       expect(out).toContain("resolution not saved");
@@ -699,10 +701,10 @@ describe("PAR-989: MCP responses do not disclose personal filesystem paths", () 
     }
   });
 
-  it("PAR-1003: failed implicit get_docs and resolve_library hide a cache-write blocker path", async () => {
+  it("failed implicit get_docs and resolve_library hide a cache-write blocker path", async () => {
     writeFileSync(join(dir, libDirName("hono")), "blocking file", "utf8");
     stubHonoFetch();
-    const { client, call } = await connect({ entries: new Map() }, { VIBECTX_NO_AUTOWARM: "1" });
+    const { client, call } = await connectWithElicitation({ entries: new Map() }, true); // registry lookups need an explicit Allow
     try {
       for (const [tool, args] of [["get_docs", { library: "hono" }], ["resolve_library", { name: "hono", ecosystem: "npm" }]] as const) {
         const out = await call(tool, args);
@@ -714,14 +716,14 @@ describe("PAR-989: MCP responses do not disclose personal filesystem paths", () 
     }
   });
 
-  it("PAR-1003: refresh hides a resolved entry's cache-write blocker path", async () => {
+  it("refresh hides a resolved entry's cache-write blocker path", async () => {
     writeFileSync(join(dir, libDirName("hono")), "blocking file", "utf8");
     stubHonoFetch();
     const reg: Registry = { entries: new Map([["hono", {
       name: "hono", urls: ["https://hono.dev/llms-full.txt"],
       resolved: { source: "npm", resolvedAt: "2026-09-06T00:00:00.000Z", metadataUrl: "https://registry.npmjs.org/hono/latest" },
     }]]) };
-    const { client, call } = await connect(reg, { VIBECTX_NO_AUTOWARM: "1" });
+    const { client, call } = await connectWithElicitation(reg, true); // registry lookups need an explicit Allow
     try {
       const out = await call("refresh", { library: "hono" });
       expect(out).toContain("FAILED");
@@ -739,7 +741,7 @@ describe("PAR-989: MCP responses do not disclose personal filesystem paths", () 
       if (String(url) === "https://hono.dev/llms-full.txt") return new Response("# Hono\n\nDocs.", { status: 200, headers: { "content-type": "text/plain" } });
       return new Response("not found", { status: 404 });
     }));
-    const { client, call } = await connect({ entries: new Map() }, { VIBECTX_NO_AUTOWARM: "1" });
+    const { client, call } = await connectWithElicitation({ entries: new Map() }, true); // registry lookups need an explicit Allow
     const out = await call("resolve_library", { name: "hono", ecosystem: "npm" });
     expect(out).toContain("saved to");
     expect(out).not.toContain(dir);
@@ -753,7 +755,7 @@ describe("PAR-989: MCP responses do not disclose personal filesystem paths", () 
       if (String(url) === "https://hono.dev/llms-full.txt") return new Response("# Hono\n\nDocs.", { status: 200, headers: { "content-type": "text/plain" } });
       return new Response("not found", { status: 404 });
     }));
-    const { client, call } = await connect({ entries: new Map() }, { VIBECTX_NO_AUTOWARM: "1" });
+    const { client, call } = await connectWithElicitation({ entries: new Map() }, true); // registry lookups need an explicit Allow
     const out = await call("resolve_library", { name: "hono", ecosystem: "npm" });
     expect(out).toContain("NOT saved");
     expect(out).toContain("newer schemaVersion");
@@ -785,7 +787,7 @@ describe("PAR-989: MCP responses do not disclose personal filesystem paths", () 
     }
   });
 
-  it("PAR-989: warm_project generic failures do not return path-bearing error details", async () => {
+  it("warm_project generic failures do not return path-bearing error details", async () => {
     writeFileSync(join(dir, "package.json"), JSON.stringify({ dependencies: {} }), "utf8");
     const cwd = vi.spyOn(process, "cwd").mockReturnValue(dir);
     const { client, call } = await connect({ entries: new Map() }, { VIBECTX_NO_AUTOWARM: "1" });
@@ -820,7 +822,7 @@ describe("PAR-989: MCP responses do not disclose personal filesystem paths", () 
   });
 });
 
-describe('get_docs mode over the transport (D-26)', () => {
+describe('get_docs mode over the transport', () => {
   const STRIPE_URL = "https://docs.stripe.com/llms-full.txt";
   const STRIPE_DOC = [
     "# Stripe",
@@ -871,7 +873,7 @@ describe('get_docs mode over the transport (D-26)', () => {
     await client.close();
   });
 
-  it("A2 (PAR-715): the maxTokens matrix — Infinity, over-budget, negative, zero and fractional are schema errors; the default and the ceiling are accepted", async () => {
+  it("the maxTokens matrix — Infinity, over-budget, negative, zero and fractional are schema errors; the default and the ceiling are accepted", async () => {
     // Pinned against a literal, not only against itself — see the identical note in cli.test.ts.
     expect(MAX_TOKENS_BUDGET).toBe(200_000);
     writeCache("stripe", STRIPE_URL, STRIPE_DOC);
@@ -889,7 +891,7 @@ describe('get_docs mode over the transport (D-26)', () => {
     await client.close();
   });
 
-  it("A11/PAR-724: the version param reaches getDocsToolText over the transport (a curated entry's explicit skip note is the observable proof)", async () => {
+  it("the version param reaches getDocsToolText over the transport (a curated entry's explicit skip note is the observable proof)", async () => {
     writeCache("stripe", STRIPE_URL, STRIPE_DOC);
     vi.stubGlobal("fetch", vi.fn(async () => new Response("nope", { status: 404 })));
     const { client, call } = await connect(stripeRegistry(), { VIBECTX_NO_AUTOWARM: "1" });
@@ -906,10 +908,10 @@ describe('get_docs mode over the transport (D-26)', () => {
     await client.connect(clientTransport);
     const getDocs = (await client.listTools()).tools.find((t) => t.name === "get_docs")!;
     const props = getDocs.inputSchema.properties as Record<string, { enum?: string[]; type?: string; exclusiveMinimum?: number; maximum?: number }>;
-    // A11/PAR-724: "version" added for version-matched documentation.
-    expect(Object.keys(props).sort()).toEqual(["library", "maxTokens", "mode", "topic", "version"]);
+    // "version" selects version-matched documentation.
+    expect(Object.keys(props).sort()).toEqual(["currentOnly", "library", "maxTokens", "mode", "topic", "version"]);
     expect(props.mode.enum).toEqual(["sections", "snippets"]);
-    // A2 (PAR-715): this is what a conforming client actually reads — if the cap ever moved
+    // This is what a conforming client actually reads — if the cap ever moved
     // out of the schema (into a `.refine()` or a handler-side clamp), this is the assertion
     // that would catch it; the rejection tests above would not, since both still reject.
     expect(props.maxTokens).toMatchObject({ type: "integer", exclusiveMinimum: 0, maximum: MAX_TOKENS_BUDGET });
@@ -917,9 +919,8 @@ describe('get_docs mode over the transport (D-26)', () => {
   });
 });
 
-// PAR-822 (security-audit #1-ranked finding) — Layer 1 of the two-layer fix: `get_docs.library`
-// and `resolve_library.name` are bounded at the Zod parse boundary itself, the same way
-// `get_docs.version` already is (A11/PAR-724) and `search.query` already is (D-41). This is a
+// Layer 1 of a two-layer defense: `get_docs.library` and `resolve_library.name` are bounded at
+// the Zod parse boundary itself, the same way `get_docs.version` and `search.query` are. This is a
 // DIFFERENT assertion than the render-path clipping proven elsewhere (resolve.test.ts,
 // registry.test.ts, get-docs.test.ts, doctor.test.ts, refresh.test.ts): it is "the call is
 // refused outright before any handler code runs", not "the rendered text is bounded". This
@@ -929,7 +930,7 @@ describe('get_docs mode over the transport (D-26)', () => {
 // the two CLI paths that bypass this schema entirely (`vibectx resolve <name>`, `vibectx doctor
 // --library <x>`) — NOT `warm.ts`, whose dependency names are already validated by
 // `project-deps.ts`'s own `npmNameError`/`pypiNameError` before ever reaching `resolvePackage`.
-describe("get_docs.library / resolve_library.name — bounded at the schema boundary (PAR-822)", () => {
+describe("get_docs.library / resolve_library.name — bounded at the schema boundary", () => {
   function stub404() {
     const spy = vi.fn(async () => new Response("nope", { status: 404 }));
     vi.stubGlobal("fetch", spy);
@@ -971,11 +972,11 @@ describe("get_docs.library / resolve_library.name — bounded at the schema boun
   });
 });
 
-/** AUDIT-20260920-02 — every string supplied through MCP is bounded at the transport schema
+/** Every string supplied through MCP is bounded at the transport schema
  * before a handler can echo it, resolve it, or use it as a filesystem path. This is
  * application-level defense in depth: JSON-RPC has already received the message before Zod
  * evaluates it, so it is not a substitute for a transport-level inbound-message limit. */
-describe("all remaining MCP string arguments — bounded at the schema boundary (AUDIT-20260920-02)", () => {
+describe("all remaining MCP string arguments — bounded at the schema boundary", () => {
   it("rejects an over-limit library or directory field before the corresponding handler runs", async () => {
     const spy = vi.fn(async () => new Response("nope", { status: 404 }));
     vi.stubGlobal("fetch", spy);
@@ -1014,12 +1015,12 @@ describe("all remaining MCP string arguments — bounded at the schema boundary 
   });
 });
 
-/** PAR-852 — `get_docs.topic` gets the SAME schema-boundary treatment `library`/`name` got at
- *  PAR-822: bounded here (schema, defense-in-depth #1) AND again at the function boundary
- *  (`getDocsDetailed`, `test/get-docs.test.ts`'s own PAR-852 describe block — defense-in-depth
- *  #2, since this schema is reachable from the MCP transport only, not from the CLI or a direct
- *  unit test). `search.query`'s `MAX_QUERY_CHARS` already had this; `topic` did not. */
-describe("get_docs.topic — bounded at the schema boundary (PAR-852)", () => {
+/** `get_docs.topic` gets the SAME schema-boundary treatment as `library`/`name`: bounded
+ *  here (schema, defense-in-depth #1) AND again at the function boundary (`getDocsDetailed`,
+ *  `test/get-docs.test.ts`'s own topic-bound describe block — defense-in-depth #2, since this
+ *  schema is reachable from the MCP transport only, not from the CLI or a direct unit test).
+ *  `search.query`'s `MAX_QUERY_CHARS` gets the same treatment. */
+describe("get_docs.topic — bounded at the schema boundary", () => {
   it("a topic over MAX_TOPIC_CHARS is an Input validation error, refused before any fetch", async () => {
     const spy = vi.fn(async () => new Response("nope", { status: 404 }));
     vi.stubGlobal("fetch", spy);
@@ -1055,30 +1056,27 @@ describe("startServer + autowarm over an in-memory transport", () => {
       expect(started.autowarm).toBeDefined();
       // The autowarm is holding zod's fetch; list_libraries must still answer, and mark it.
       //
-      // F-2 / PAR-733: this is a LIVENESS check, not a performance bound — the property is
+      // This is a LIVENESS check, not a performance bound — the property is
       // "does not block behind autowarm's held fetch" (i.e. does not hang), and 1000 ms is a
-      // stand-in for "forever", not a budget being measured against. It was previously an
-      // unmeasured Promise.race with no [MEASURED] print and no per-test timeout of its own,
-      // so under load it could die inside vitest's implicit 5000 ms default with a generic
-      // "Test timed out" message rather than this test's own, more informative one — unmeasured
-      // risk, never exercised under load before this item (not a confirmed flake, unlike
-      // Target 1). Fixed by:
+      // stand-in for "forever", not a budget being measured against. Without a per-test timeout
+      // of its own, under load it could die inside vitest's implicit 5000 ms default with a
+      // generic "Test timed out" message rather than this test's own, more informative one. So:
       // (a) an explicit per-test timeout below, well over vitest's 5000 ms default, so the test
       //     fails at ITS OWN boundary with ITS OWN message instead of vitest's generic one;
       // (b) a [MEASURED] print of the real elapsed time on every run, pass or fail;
       // (c) a failure message that says plainly this is a liveness timeout, not a proof the call
       //     would never have completed — it only proves it did not complete within the budget.
       //
-      // MEASURED margin, this item, against the retained 1000 ms bound: 1.3-2.9 ms over 5 runs
+      // MEASURED margin against the 1000 ms bound: 1.3-2.9 ms over 5 runs
       // isolated to this one file under ~6-process CPU oversubscription (~345x-770x margin),
       // 0.5-1.0 ms over 3 runs of the FULL 40-file suite (its own genuine parallelism, no extra
       // load) — faster under full-suite contention than isolated, because list_libraries does
-      // no I/O and no tokenization (unlike Target 1's warm search): its cost is one JS
+      // no I/O and no tokenization (unlike a warm search): its cost is one JS
       // event-loop tick, not CPU-bound work that scales with core contention. ~1000x margin is
       // the honest figure at both load levels measured; kept as a 1000 ms stand-in for
       // "forever" rather than tightened, because tightening a liveness boundary that already has
-      // three orders of magnitude of margin buys nothing and only risks the exact anti-pattern
-      // this item exists to stop repeating.
+      // three orders of magnitude of margin buys nothing and only risks a flaky wall-clock
+      // assertion under load.
       const listStart = performance.now();
       const LIST_LIBRARIES_LIVENESS_MS = 1000;
       let list: string;
@@ -1099,27 +1097,26 @@ describe("startServer + autowarm over an in-memory transport", () => {
           ),
         ]);
       } finally {
-        console.log(`[F-2 MEASURED] list_libraries while a fetch is held open: ${(performance.now() - listStart).toFixed(1)} ms`);
+        console.log(`[MEASURED] list_libraries while a fetch is held open: ${(performance.now() - listStart).toFixed(1)} ms`);
       }
       expect(list).toMatch(/\*\*zod\*\* — Zod \[not cached, warming…\]/);
       expect(list).toMatch(/\*\*react\*\* — React \[cached [^\]]*\] \[full-text\]/);
-      // PAR-851 — `fetchUrl` now does a real (if normally sub-10ms) `dns.lookup` before it calls
-      // `fetch`, so "the held fetch has been dispatched" is no longer guaranteed to be true in
+      // `fetchUrl` does a real (if normally sub-10ms) `dns.lookup` before it calls
+      // `fetch`, so "the held fetch has been dispatched" is not guaranteed to be true in
       // the SAME tick as `list_libraries`' own answer (which does no I/O of its own and was
-      // already measured above at well under 1 ms — see the F-2 MEASURED print). `vi.waitFor`
+      // already measured above at well under 1 ms — see the MEASURED print). `vi.waitFor`
       // polls rather than assuming same-tick delivery; it is not a race being papered over: the
       // property under test ("the fetch IS in flight, and is what is holding this open") is
-      // unchanged, only WHEN it becomes observable moved by a few milliseconds. Getting this
-      // wrong left a genuinely dangling, still-pending `fetchUrl` call behind on a failed
-      // assertion (this test used to throw HERE, before `release()`, below) — leaking into and
-      // spuriously incrementing a LATER test's own unrelated fetch spy once the delayed DNS
-      // lookup finally resolved. `release()` runs only once this actually resolves, so this
-      // could not itself get the same leak-on-failure wrong.
+      // unchanged, only WHEN it becomes observable moves by a few milliseconds. A same-tick
+      // assertion that threw HERE, before `release()` below, would leave a dangling,
+      // still-pending `fetchUrl` call behind — leaking into and spuriously incrementing a LATER
+      // test's own unrelated fetch spy once the delayed DNS lookup finally resolved. `release()`
+      // runs only once this actually resolves, so this cannot leak that way.
       await vi.waitFor(() => expect(spy).toHaveBeenCalledTimes(1));
       release();
       expect(await started.autowarm).toEqual({ attempted: 1, cached: 1, failed: [], aborted: 0 });
       expect(await call("list_libraries")).not.toContain("warming…");
-      expect(notes.join("")).toBe("vibectx: autowarm cached 1/1 configured libraries\n");
+      expect(notes).toEqual([expect.stringMatching(/^vibectx: Network access disclosure: /), "vibectx: autowarm cached 1/1 configured libraries\n"]);
       await client.close();
     },
     30_000,
@@ -1148,11 +1145,11 @@ describe("startServer + autowarm over an in-memory transport", () => {
     await client.close();
   });
 
-  it("R4: closing the transport aborts the autowarm — entries not yet started are never fetched", async () => {
+  it("closing the transport aborts the autowarm — entries not yet started are never fetched", async () => {
     const reg: Registry = { entries: new Map() };
     for (let i = 0; i < 6; i++) reg.entries.set(`lib${i}`, { name: `lib${i}`, urls: [`https://lib${i}.example.com/llms.txt`] });
     const { spy, release } = heldFetch();
-    const { client, started, call } = await connect(reg, { VIBECTX_AUTOWARM: "all" }); // PAR-1048: warm all six
+    const { client, started, call } = await connect(reg, { VIBECTX_AUTOWARM: "all" }); // warm all six
     expect(autowarmStatus().started).toBe(false);
     await call("doctor", { library: "unknown" }); // starts autowarm without another fetch
     await new Promise((r) => setTimeout(r, 5));
@@ -1165,14 +1162,14 @@ describe("startServer + autowarm over an in-memory transport", () => {
     expect(spy).toHaveBeenCalledTimes(2);
   });
 
-  /** PAR-853 — cancellation reaches the actual fetch. Before this item, `get_docs`'s tool
-   *  callback ignored the MCP SDK's own `RequestHandlerExtra.signal` entirely: a client that
-   *  cancelled a call left the underlying fetch running to completion, unobserved. The stub
+  /** Cancellation reaches the actual fetch. If `get_docs`'s tool callback ignored the MCP
+   *  SDK's own `RequestHandlerExtra.signal`, a client that cancelled a call would leave the
+   *  underlying fetch running to completion, unobserved. The stub
    *  fetch here only ever settles by REJECTING when ITS OWN `init.signal` aborts — exactly
    *  real `fetch()`'s contract against a genuinely hung server — so this proves the SDK's
    *  cancellation actually reaches that signal, not merely that the client-side promise
    *  resolves for some other reason (e.g. a transport-level timeout). */
-  it("PAR-853: cancelling a get_docs call (client-side AbortSignal) aborts the underlying fetch", async () => {
+  it("cancelling a get_docs call (client-side AbortSignal) aborts the underlying fetch", async () => {
     let capturedSignal: AbortSignal | undefined;
     const spy = vi.fn(
       (_url: unknown, init?: RequestInit) =>
@@ -1195,7 +1192,7 @@ describe("startServer + autowarm over an in-memory transport", () => {
   });
 });
 
-describe("done-when (PAR-657): a committed vibectx.config.json reaches a flagless server start", () => {
+describe("a committed vibectx.config.json reaches a flagless server start", () => {
   const ACME_URL = "https://docs.acme-internal.example.com/llms-full.txt";
 
   it("list_libraries shows the extra library with the (project) header, and the autowarm fetches it", async () => {
@@ -1208,7 +1205,7 @@ describe("done-when (PAR-657): a committed vibectx.config.json reaches a flagles
       JSON.stringify({ libraries: [{ name: "acme-internal", urls: [ACME_URL], description: "Acme internal platform" }] }),
       "utf8",
     );
-    // PAR-1048: the autowarm covers the project's dependencies that match a configured library,
+    // The autowarm covers the project's dependencies that match a configured library,
     // so the project depends on the committed one.
     writeFileSync(join(repo, "package.json"), JSON.stringify({ name: "app", dependencies: { "acme-internal": "1.0.0" } }), "utf8");
     const spy = vi.fn(async () => new Response("# Acme\n\nInternal platform docs.", { status: 200, headers: { "content-type": "text/plain" } }));
@@ -1232,11 +1229,11 @@ describe("done-when (PAR-657): a committed vibectx.config.json reaches a flagles
 });
 
 /**
- * PAR-659 · D-35 — the `search` tool over the real transport. What matters over MCP and
+ * The `search` tool over the real transport. What matters over MCP and
  * nowhere else: the input schema is what a model sees, so an empty query and an over-long
  * library list must be SCHEMA errors the client is told about, not silently-wide searches.
  */
-describe("search over the transport (PAR-659)", () => {
+describe("search over the transport", () => {
   const HONO_URL = "https://hono.dev/llms.txt";
   const AI_URL = "https://ai-sdk.dev/llms.txt";
   const searchRegistry = (): Registry => ({
@@ -1268,19 +1265,19 @@ describe("search over the transport (PAR-659)", () => {
     const out = await call("search", { query: "streaming", libraries: ["ai"], maxTokens: 500 });
     expect(out).toContain("# ai-sdk");
     expect(out).not.toContain("# hono");
-    // N1: the count is reported against the registry too, so a filter cannot make the cache
+    // The count is reported against the registry too, so a filter cannot make the cache
     // look emptier than it is.
     expect(out).toContain("Searched 1 of 1 requested library (2 configured)");
     await client.close();
   });
 
-  it("D-41: an empty query, an OVER-LONG query, a non-integer maxTokens and an over-long libraries list are schema errors", async () => {
+  it("an empty query, an OVER-LONG query, a non-integer maxTokens and an over-long libraries list are schema errors", async () => {
     seed();
     const { client, call } = await connect(searchRegistry(), { VIBECTX_NO_AUTOWARM: "1" });
     // The SDK reports a schema violation as an error result, not a thrown transport error.
     for (const args of [
       { query: "" },
-      // D-41: a 200,000-term query exhausted a 2 GB heap and took the whole server with it.
+      // A 200,000-term query can exhaust a 2 GB heap and take the whole server with it.
       // Over MCP that is a schema error the client is told about, never work this process does.
       { query: "streaming ".repeat(20_000) },
       { query: "x".repeat(1001) },
@@ -1296,7 +1293,7 @@ describe("search over the transport (PAR-659)", () => {
     await client.close();
   });
 
-  it("A2 (PAR-715): the maxTokens matrix — Infinity, over-budget, negative, zero and fractional are schema errors; the default and the ceiling are accepted", async () => {
+  it("the maxTokens matrix — Infinity, over-budget, negative, zero and fractional are schema errors; the default and the ceiling are accepted", async () => {
     expect(MAX_TOKENS_BUDGET).toBe(200_000);
     seed();
     const { client, call } = await connect(searchRegistry(), { VIBECTX_NO_AUTOWARM: "1" });
@@ -1320,10 +1317,10 @@ describe("search over the transport (PAR-659)", () => {
     await client.connect(clientTransport);
     const tool = (await client.listTools()).tools.find((t) => t.name === "search")!;
     const props = tool.inputSchema.properties as Record<string, { type?: string; exclusiveMinimum?: number; maximum?: number }>;
-    expect(Object.keys(props).sort()).toEqual(["libraries", "maxTokens", "query"]);
+    expect(Object.keys(props).sort()).toEqual(["currentOnly", "libraries", "maxTokens", "query"]);
     expect(tool.description).toContain("get_docs");
     expect(tool.description).toMatch(/cache-only|offline/i);
-    // A2 (PAR-715): same reasoning as the matching get_docs assertion above — the advertised
+    // Same reasoning as the matching get_docs assertion above — the advertised
     // shape is what a conforming client reads, and nothing else in this file pins it.
     expect(props.maxTokens).toMatchObject({ type: "integer", exclusiveMinimum: 0, maximum: MAX_TOKENS_BUDGET });
     await client.close();

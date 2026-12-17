@@ -2,14 +2,15 @@ import { ISSUE_NEW_URL } from "./repository.js";
 import { loadDiscoveredRegistry, type Registry } from "./registry.js";
 import { ConfigError } from "./config.js";
 import { runDoctor, formatDoctorTable, doctorExitCode } from "./doctor.js";
-import { resolveToolText, type Ecosystem } from "./resolve.js";
-import { runWarm, formatWarmTable, warmExitCode } from "./warm.js";
-import { formatSearchResults, runSearch, searchExitCode, MAX_QUERY_CHARS, MAX_TOKENS_BUDGET, type SearchOutcome } from "./search.js";
+import { registryLookupSkippedFor, resolveToolText, type Ecosystem } from "./resolve.js";
+import { runWarm, formatWarmTable, warmExitCode, REGISTRY_SKIPPED_NOTE } from "./warm.js";
+import { runWithNetworkPermission, type NetworkPermission } from "./fetcher.js";
+import { runSearch, searchForDelivery, searchExitCode, MAX_QUERY_CHARS, MAX_TOKENS_BUDGET, type SearchOutcome } from "./search.js";
 import { configureActivityLog, readActivityLog, readActivityTrail, formatActivityLogTable, formatActivityTrailTable } from "./activity-log.js";
 import { cacheRoot } from "./cache.js";
 import { MAX_NAME_LENGTH } from "./package-names.js";
 import { clipText, stripControlBidi } from "./text.js";
-import { readConsent, resetConsent, saveConsent } from "./consent.js";
+import { CONSENT_ALLOW_COMMAND, readConsent, resetConsent, saveConsent } from "./consent.js";
 import { VERSION } from "./version.js";
 import { buildBugPreview, isPublicTechName, issueLinkAfterConfirmation, type BugFacts, type BugOperation, type BugWhere, type BugErrorClass, type TechKind } from "./bug-report.js";
 
@@ -26,7 +27,7 @@ export interface DoctorCliArgs {
   offline: boolean;
   library?: string;
   config?: string;
-  /** PAR-858 — restores the pre-PAR-858 full per-library listing (every row, one `✗ lib:
+  /** Restores the full per-library listing (every row, one `✗ lib:
    *  reason` line per unhealthy library) instead of the default grouped-by-cause summary.
    *  Ignored (has no effect) with `--json`, which has always been fully unabridged. */
   verbose: boolean;
@@ -41,7 +42,7 @@ export interface ResolveCliArgs {
 export interface WarmCliArgs {
   json: boolean;
   offline: boolean;
-  /** Retry names the project record marks unresolved within the last 24 h (R3). */
+  /** Retry names the project record marks unresolved within the last 24 h. */
   force?: true;
   dir?: string;
   config?: string;
@@ -54,16 +55,16 @@ export interface SearchCliArgs {
   libraries: string[];
   maxTokens?: number;
   config?: string;
-  /** D-41: the query was longer than MAX_QUERY_CHARS and was cut to it. */
+  /** The query was longer than MAX_QUERY_CHARS and was cut to it. */
   clipped?: true;
 }
 
-/** A20/PAR-729: `vibectx log` reads `<cacheRoot>/activity.json` directly — it takes no
+/** `vibectx log` reads `<cacheRoot>/activity.json` directly — it takes no
  *  `--config` because it names no registry entry and resolves nothing; the log records
  *  what other commands already resolved. */
 export interface LogCliArgs {
   json: boolean;
-  /** PAR-1039: show the rotation trail instead of the entries. */
+  /** Show the rotation trail instead of the entries. */
   trail: boolean;
 }
 
@@ -188,7 +189,7 @@ export function parseWarmArgs(args: string[]): WarmCliArgs {
 }
 
 /**
- * Parse the arguments after `search` (PAR-659): one query — the words may be quoted as one
+ * Parse the arguments after `search`: one query — the words may be quoted as one
  * argument or left as several, because `vibectx search server-sent events streaming` is what a
  * person actually types — plus a repeatable `--library`, `--max-tokens`, `--json`, `--config`.
  *
@@ -213,7 +214,7 @@ export function parseSearchArgs(args: string[]): SearchCliArgs {
         else if (arg === "--config") parsed.config = value;
         else {
           const n = Number(value);
-          // A2 (PAR-715): the accepted RANGE is exactly the MCP schemas' — the integers in
+          // The accepted RANGE is exactly the MCP schemas' — the integers in
           // (0, MAX_TOKENS_BUDGET] — so this path cannot admit a value get_docs/search would
           // reject. (Number() itself is looser than zod's — it reads "0x30" or "  4000  " —
           // but nothing outside that range gets through either way.)
@@ -231,7 +232,7 @@ export function parseSearchArgs(args: string[]): SearchCliArgs {
   }
   parsed.query = words.join(" ").trim();
   if (parsed.query.length === 0) throw new Error("search requires a query");
-  // D-41: a shell can paste a megabyte. Clip rather than refuse — the first MAX_QUERY_CHARS
+  // A shell can paste a megabyte. Clip rather than refuse — the first MAX_QUERY_CHARS
   // characters are still a searchable question — and say so, so nobody wonders why the tail
   // of what they typed had no effect. (`runSearch` bounds it again; this is what tells the
   // person at the terminal.)
@@ -242,7 +243,7 @@ export function parseSearchArgs(args: string[]): SearchCliArgs {
   return parsed;
 }
 
-/** Parse the arguments after `log` (A20/PAR-729): the one flag, `--json`. */
+/** Parse the arguments after `log`: `--json` and `--trail`. */
 export function parseLogArgs(args: string[]): LogCliArgs {
   const parsed: LogCliArgs = { json: false, trail: false };
   for (const arg of args) {
@@ -263,7 +264,7 @@ function message(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }
 
-/** PAR-780: `--help`/`-h` anywhere in a command's own arguments short-circuits parsing — the
+/** `--help`/`-h` anywhere in a command's own arguments short-circuits parsing — the
  *  same "help always wins" convention git/npm follow — so it wins over a missing flag value or
  *  an unknown option rather than being rejected as one. Position-blind (checked before any
  *  option-with-value pairing is resolved), so a value slot that happens to hold the literal
@@ -275,7 +276,7 @@ function isHelpFlag(args: string[]): boolean {
 }
 
 /**
- * Every subcommand resolves its config the same way the stdio server does (PAR-657 D-14):
+ * Every subcommand resolves its config the same way the stdio server does:
  * `--config` when given, else `VIBECTX_CONFIG`, else the project file found by walking up to
  * the git root, layered over the user file. Deprecation notes go to stderr, once.
  */
@@ -286,12 +287,12 @@ function registryFor(flag: string | undefined, io: CliIo): Registry {
     flag,
     warn: (note) => io.stderr(`${note}\n`),
   });
-  configureActivityLog({ logArchives: registry.logArchives, warn: (note) => io.stderr(`${note}\n`) }); // PAR-1039
+  configureActivityLog({ logArchives: registry.logArchives, warn: (note) => io.stderr(`${note}\n`) });
   return registry;
 }
 
 /**
- * The one config-failure line (D-22, R1). A `ConfigError` already IS that line — file,
+ * The one config-failure line. A `ConfigError` already IS that line — file,
  * locator, message — so it is printed as it stands; printing the path again produced
  * `Could not load config ./x.json: ./x.json: …`. Anything else that escapes the loader
  * gets the prefix, because it may not name a file at all.
@@ -324,7 +325,7 @@ export async function runDoctorCli(args: string[], io: CliIo): Promise<number> {
   let report;
   try {
     if (!parsed.offline) noteCliNetwork(io);
-    report = await runDoctor(registry, { library: parsed.library, offline: parsed.offline, warn: io.stderr });
+    report = await runWithNetworkPermission(CLI_PERMISSION, () => runDoctor(registry, { library: parsed.library, offline: parsed.offline, warn: io.stderr }));
   } catch (e) {
     io.stderr(`${message(e)}\n`);
     return 2;
@@ -357,19 +358,24 @@ export async function runResolveCli(args: string[], io: CliIo): Promise<number> 
     io.stderr(configError(e));
     return 2;
   }
-  // A5 (PAR-718): the same defensive wrap runDoctorCli/runWarmCli already carry — the MCP
+  // The same defensive wrap runDoctorCli/runWarmCli already carry — the MCP
   // transport catches a thrown tool handler on its own, but this dispatch loop does not, and
   // index.ts's top-level await turns an uncaught throw here into an unhandled rejection with
   // a stack trace, not a clean exit 2. resolveToolText is now backed by a resolvePackage that
   // no longer throws for a disk failure it can catch (see resolve.ts), so this is defense in
   // depth for any other error class, not a fix for one specific known throw.
   let text: string;
+  let registryLookups: boolean;
   try {
-    noteCliNetwork(io);
-    text = await resolveToolText(registry, parsed.name, parsed.ecosystem, false);
+    registryLookups = noteCliNetwork(io, false);
+    text = await runWithNetworkPermission(CLI_PERMISSION, () => resolveToolText(registry, parsed.name, parsed.ecosystem, false, undefined, registryLookups));
   } catch (e) {
     io.stderr(`${message(e)}\n`);
     return 2;
+  }
+  if (!registryLookups && text === registryLookupSkippedFor(parsed.name)) {
+    io.stderr(declinedLookupLine(`"${clipText(parsed.name, MAX_NAME_LENGTH)}" was`));
+    return 1;
   }
   io.stdout(`${text}\n`);
   return text.startsWith("Could not resolve") ? 1 : 0;
@@ -398,25 +404,49 @@ export async function runWarmCli(args: string[], io: CliIo): Promise<number> {
   }
   let report;
   try {
-    if (!parsed.offline) noteCliNetwork(io);
-    report = await runWarm(registry, { dir: parsed.dir, offline: parsed.offline, force: parsed.force === true, warn: io.stderr });
+    const registryLookups = parsed.offline || noteCliNetwork(io, false);
+    report = await runWithNetworkPermission(CLI_PERMISSION, () => runWarm(registry, { dir: parsed.dir, offline: parsed.offline, force: parsed.force === true, warn: io.stderr, registryLookups }));
   } catch (e) {
     io.stderr(`${message(e)}\n`);
     return 2;
+  }
+  const skipped = report.dependencies.filter((row) => row.note === REGISTRY_SKIPPED_NOTE).map((row) => clipText(row.name, MAX_NAME_LENGTH));
+  if (skipped.length > 0) {
+    const shown = skipped.slice(0, 20).join(", ") + (skipped.length > 20 ? `, and ${skipped.length - 20} more` : "");
+    io.stderr(declinedLookupLine(skipped.length === 1 ? `1 dependency (${shown}) was` : `${skipped.length} dependencies (${shown}) were`));
   }
   io.stdout(parsed.json ? `${JSON.stringify(report, null, 2)}\n` : `${formatWarmTable(report)}\n`);
   return warmExitCode(report);
 }
 
-/** A typed online command is explicit user action; it never silently changes an MCP decline. */
-function noteCliNetwork(io: CliIo): void {
+/** A saved decline holds for the CLI too: public docs may still be fetched by a typed command,
+ *  but no package or dependency name goes to npm or PyPI. Re-read before every request, so a
+ *  `vibectx consent deny` during a long run stops its next lookup. */
+const CLI_PERMISSION: NetworkPermission = {
+  network: () => true,
+  registry: () => readConsent()?.network !== "declined",
+};
+
+/** One stderr line naming what a saved decline skipped and the command that changes it. */
+function declinedLookupLine(what: string): string {
+  return `vibectx: network access was declined, so ${what} not looked up on npm/PyPI. To change this, run: ${CONSENT_ALLOW_COMMAND}\n`;
+}
+
+/** A typed online command is explicit user action: with no saved answer it proceeds, shows the
+ *  disclosure and saves nothing, so an MCP host that can ask still asks; only
+ *  `vibectx consent allow` or `deny` records an answer. Returns whether package names may be
+ *  sent to npm/PyPI: false only under a saved decline. `declinedLine` false leaves the
+ *  one-line decline message to a caller that names what it skipped. */
+function noteCliNetwork(io: CliIo, declinedLine = true): boolean {
   const stored = readConsent();
   if (stored?.network === "declined") {
-    io.stderr("VibeCTX network access was declined in MCP; this explicitly typed CLI command will proceed online. Run vibectx consent reset to change the stored answer.\n");
-  } else if (stored === undefined) {
-    io.stderr("Network access disclosure: this command may download public docs from configured and package-provided documentation sites (including GitHub). Resolving an unknown package or warming a project sends requested package and dependency names and pinned versions to npm/PyPI registries; those names may be private. Results are cached locally. Run vibectx consent reset to change this answer.\n");
-    saveConsent("disclosed", "cli");
+    if (declinedLine) io.stderr(`VibeCTX network access was declined; this command fetches public docs only and sends no package names to npm/PyPI. To change this, run: ${CONSENT_ALLOW_COMMAND}\n`);
+    return false;
   }
+  if (stored === undefined) {
+    io.stderr("Network access disclosure: this command may download public docs from configured and package-provided documentation sites (including GitHub). Resolving an unknown package or warming a project sends requested package and dependency names and pinned versions to npm/PyPI registries; those names may be private. Results are cached locally. No answer is saved; run vibectx consent allow or vibectx consent deny to record one.\n");
+  }
+  return true;
 }
 
 export function runConsentCli(args: string[], io: CliIo): number {
@@ -494,7 +524,7 @@ export async function runBugReportCli(args: string[], io: CliIo): Promise<number
 /**
  * Run `vibectx search <query>`; prints the grouped results (or `--json`) on stdout.
  * Exit 0 at least one section returned · 1 nothing matched · 2 usage / config error.
- * Never touches the network (D-35), so there is no offline flag: it is always offline.
+ * Never touches the network, so there is no offline flag: it is always offline.
  */
 export async function runSearchCli(args: string[], io: CliIo): Promise<number> {
   if (isHelpFlag(args)) {
@@ -516,14 +546,15 @@ export async function runSearchCli(args: string[], io: CliIo): Promise<number> {
     return 2;
   }
   if (parsed.clipped) io.stderr(`vibectx: the query was clipped to its first ${MAX_QUERY_CHARS} UTF-16 units\n`);
-  // A5 (PAR-718): same defensive wrap as runResolveCli, for the same reason — this dispatch
+  // Same defensive wrap as runResolveCli, for the same reason — this dispatch
   // loop has no catch of its own, unlike the MCP transport. `runSearch`'s own index write
   // (`search-index.ts`'s `writeIndex`) already never throws (MEASURED: a real read-only cache
   // directory answers the query by tokenizing at query time and exits 0/1 normally); this is
   // defense in depth for any other error class, not a fix for a live throw found here.
   let outcome: SearchOutcome;
+  let rendered = "";
   try {
-    outcome = runSearch(registry, {
+    const options = {
       query: parsed.query,
       maxTokens: parsed.maxTokens,
       libraries: parsed.libraries.length > 0 ? parsed.libraries : undefined,
@@ -533,22 +564,28 @@ export async function runSearchCli(args: string[], io: CliIo): Promise<number> {
       // the stderr line above is for the person at the terminal, not for the machine.
       queryClipped: parsed.clipped,
       warn: io.stderr,
-    });
+    };
+    if (parsed.json) outcome = runSearch(registry, options);
+    else {
+      const delivery = searchForDelivery(registry, options);
+      outcome = delivery.outcome;
+      rendered = delivery.text;
+    }
   } catch (e) {
     io.stderr(`${message(e)}\n`);
     return 2;
   }
-  // PAR-1044 (final audit L-4): the terminal is this printer's render boundary. Cached document
+  // The terminal is this printer's render boundary. Cached document
   // text can carry ESC/OSC sequences (OSC 52 writes the clipboard) and bidi overrides; strip
-  // them here only. The MCP body is fenced data (D-30) and `--json` escapes control characters.
-  io.stdout(parsed.json ? `${JSON.stringify(outcome, null, 2)}\n` : `${terminalSafe(formatSearchResults(outcome))}\n`);
+  // them here only. The MCP body is fenced data and `--json` escapes control characters.
+  io.stdout(parsed.json ? `${JSON.stringify(outcome, null, 2)}\n` : `${terminalSafe(rendered)}\n`);
   return searchExitCode(outcome);
 }
 
 /** Run `vibectx log`; prints the activity log (or `--json`) on stdout. Exit 0 always — a log
  *  with zero or many entries is equally healthy; `2` only on a usage error. No registry and
  *  no `--config`: the log names no entries to resolve, it reads back what other commands
- *  already resolved (A20/PAR-729). */
+ *  already resolved. */
 export async function runLogCli(args: string[], io: CliIo): Promise<number> {
   if (isHelpFlag(args)) {
     io.stdout(`${LOG_USAGE}\n`);
@@ -562,7 +599,7 @@ export async function runLogCli(args: string[], io: CliIo): Promise<number> {
     return 2;
   }
   if (parsed.trail) {
-    // PAR-1039: the rotation trail — each file, its counts and dates, and whether each
+    // The rotation trail — each file, its counts and dates, and whether each
     // archive's bytes still match the hash its successor recorded.
     const trail = readActivityTrail();
     io.stdout(parsed.json ? `${JSON.stringify(trail, null, 2)}\n` : `${formatActivityTrailTable(trail)}\n`);
@@ -572,7 +609,7 @@ export async function runLogCli(args: string[], io: CliIo): Promise<number> {
   if (parsed.json) {
     io.stdout(`${JSON.stringify(report, null, 2)}\n`);
   } else {
-    // PAR-793 — a corrupt/oversized/foreign-schema file used to read back as a silent,
+    // A corrupt/oversized/foreign-schema file must not read back as a silent,
     // healthy-looking "0 entries" table, indistinguishable from the ordinary "nothing logged
     // yet" state. `report.problem` (absent for that ordinary state) states why, the same
     // "state the fallback, never leave it silent" rule this project's other stores follow.
@@ -582,7 +619,7 @@ export async function runLogCli(args: string[], io: CliIo): Promise<number> {
   return 0;
 }
 
-/** One line per command for the top-level `--help`/`-h` listing (PAR-780) — the single source
+/** One line per command for the top-level `--help`/`-h` listing — the single source
  *  both `GLOBAL_USAGE` and `SUBCOMMANDS` build from, so a command can't be added to one and
  *  forgotten in the other. Order and wording matches the README's "Command line" section. */
 const COMMANDS: readonly { name: string; summary: string }[] = [
@@ -640,7 +677,7 @@ export async function dispatchCli(argv: string[], io: CliIo): Promise<number | u
       io.stdout(`${VERSION}\n`);
       return 0;
     }
-    // PAR-780: `vibectx --help` / `vibectx -h` with no command — a command's own --help is
+    // `vibectx --help` / `vibectx -h` with no command — a command's own --help is
     // handled inside its runXCli, once findSubcommand has located it below.
     if (isHelpFlag(argv.slice(2))) {
       io.stdout(`${GLOBAL_USAGE}\n`);

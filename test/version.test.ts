@@ -11,8 +11,8 @@ import { buildServer } from "../src/server.js";
 import type { Registry } from "../src/registry.js";
 
 /**
- * PAR-652 item 6: the version was hard-coded in two places (`src/server.ts` and the
- * user-agent in `src/fetcher.ts`) and had already drifted once. There is one source of
+ * A version hard-coded in two places (`src/server.ts` and the user-agent in
+ * `src/fetcher.ts`) drifts apart. There is one source of
  * truth — the package manifest — and this file pins every consumer to it by reading the
  * manifest independently rather than by comparing two constants to each other.
  */
@@ -44,7 +44,7 @@ describe("the version is read from package.json, never written twice", () => {
   });
 
   it("no source file hard-codes a version string of its own", async () => {
-    // The defect this closes: `src/server.ts` said 0.1.3 while the manifest could move.
+    // The defect this guards against: a version literal in `src/server.ts` left behind as the manifest moves.
     const { readdirSync } = await import("node:fs");
     const srcDir = fileURLToPath(new URL("../src", import.meta.url));
     const offenders: string[] = [];
@@ -63,15 +63,15 @@ describe("the version is read from package.json, never written twice", () => {
 });
 
 /**
- * PAR-652c schema K4 — a deprecation that names a removal version needs a mechanism, not a
+ * A deprecation that names a removal version needs a mechanism, not a
  * promise. Before 0.3.0, `src/cache.ts` and README promised to stop reading `DOCS_CACHE_DIR`
- * after 0.2.x; the same schedule applied to the legacy config filename and command alias.
+ * at 0.3.0; the same schedule applied to the legacy config filename and command alias.
  *
  * This is that mechanism, and it is deliberately strict in BOTH directions: past the removal
  * version the marker must be gone, and before it the marker must still be there. Rows remain
  * as regression guards after removal, so a later edit cannot quietly restore an old path.
  */
-describe("every 0.2.x deprecation is removed the moment the version passes it", () => {
+describe("every scheduled deprecation is removed the moment the version passes it", () => {
   const root = (p: string) => fileURLToPath(new URL(`../${p}`, import.meta.url));
 
   /** Is `version` at or past `removeAt`? Major.minor only; a prerelease suffix is ignored. */
@@ -95,7 +95,7 @@ describe("every 0.2.x deprecation is removed the moment the version passes it", 
       marker: "docs-cache.config.json",
       file: "src/config.ts",
       removeAt: "0.3.0",
-      promisedAt: "src/config.ts LEGACY_CONFIG_FILENAME (D-16) and README, 'Team config, no flags'",
+      promisedAt: "src/config.ts LEGACY_CONFIG_FILENAME and README, 'Team config, no flags'",
     },
     {
       what: "the docs-cache-mcp bin alias",
@@ -135,10 +135,10 @@ describe("every 0.2.x deprecation is removed the moment the version passes it", 
 });
 
 /**
- * PAR-652c review R2. The docstring promised a `0.0.0-unknown` fallback "so a manifest that
+ * The docstring promises a `0.0.0-unknown` fallback "so a manifest that
  * somehow cannot be read degrades … rather than throwing at import time and taking the server
- * down with it" — and the `require` was unguarded, so it did exactly the thing the comment
- * denied. These cases use a REAL `createRequire` rooted in a directory with no manifest above
+ * down with it" — an unguarded `require` would do exactly the thing the comment
+ * denies. These cases use a REAL `createRequire` rooted in a directory with no manifest above
  * it, so the guard is proven against a real `MODULE_NOT_FOUND` rather than a stubbed thrower.
  */
 describe("an unreadable manifest degrades the version — it never kills the process", () => {

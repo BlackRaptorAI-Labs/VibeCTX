@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 /**
- * PAR-1039 (F14.2) — two processes rotating at once must never overwrite an archive. The race is
+ * Two processes rotating at once must never overwrite an archive. The race is
  * made deterministic by hiding one archive from the directory listing this process numbers its
  * own archive from, exactly as if another process created it between that listing and the
  * rename. The rename must then fail rather than replace the other process's archive, and the
@@ -18,7 +18,7 @@ let recreated = 0;
 /** When set, unlinking this path fails as if another process had already removed it. */
 let failUnlinkOf: string | undefined;
 /** When set, runs once just before the first unlink of this path: another process's complete
- *  logging call, interleaved inside this process's rotation (audit F-A1039-1). */
+ *  logging call, interleaved inside this process's rotation. */
 let beforeUnlinkOf: { path: string; run: () => void } | undefined;
 let interleaved = 0;
 /** When set, runs once just before the first rename of this path: another process replacing a
@@ -118,8 +118,8 @@ afterEach(() => {
 
 const at = (i: number) => new Date(Date.UTC(2026, 0, 1) + i * 1000).toISOString();
 
-describe("PAR-1039 (F14.2): concurrent rotation", () => {
-  it("PAR-1039 (F14.2): a rotation that finds its archive name already taken does not overwrite it, and the entry is kept", () => {
+describe("concurrent rotation", () => {
+  it("a rotation that finds its archive name already taken does not overwrite it, and the entry is kept", () => {
     const seeded: string[] = [];
     for (let i = 0; i < 4000; i++) seeded.push(JSON.stringify({ schemaVersion: ACTIVITY_LOG_SCHEMA_VERSION, tool: "search", query: `q${i}`, outcome: "matched", timestamp: at(i) }));
     writeFileSync(activityLogPath(), `${seeded.join("\n")}\n`, { mode: 0o600 });
@@ -135,7 +135,7 @@ describe("PAR-1039 (F14.2): concurrent rotation", () => {
     expect(readActivityLog().entries.some((e) => e.query === "q4000")).toBe(true);
   });
 
-  it("PAR-1039: a record another process writes between the move and the new file is kept, and the link record still lands", () => {
+  it("a record another process writes between the move and the new file is kept, and the link record still lands", () => {
     const seeded: string[] = [];
     for (let i = 0; i < 4000; i++) seeded.push(JSON.stringify({ schemaVersion: ACTIVITY_LOG_SCHEMA_VERSION, tool: "search", query: `q${i}`, outcome: "matched", timestamp: at(i) }));
     writeFileSync(activityLogPath(), `${seeded.join("\n")}\n`, { mode: 0o600 });
@@ -153,7 +153,7 @@ describe("PAR-1039 (F14.2): concurrent rotation", () => {
     expect(queries).toContain("q3999"); // the archive is still reached through the late link record
   });
 
-  it("PAR-1039: a live file that vanished just before archiving (another process moved it) keeps the entry", () => {
+  it("a live file that vanished just before archiving (another process moved it) keeps the entry", () => {
     seed4000();
     beforeLink = "vanish";
     const warnings: string[] = [];
@@ -164,7 +164,7 @@ describe("PAR-1039 (F14.2): concurrent rotation", () => {
     expect(readActivityLog().entries.map((e) => e.query)).toEqual(["ours"]);
   });
 
-  it("PAR-1039: a live file replaced after it was read is not archived; the entry joins the new file", () => {
+  it("a live file replaced after it was read is not archived; the entry joins the new file", () => {
     seed4000();
     swapContent = JSON.stringify({ schemaVersion: ACTIVITY_LOG_SCHEMA_VERSION, tool: "search", query: "theirs", outcome: "matched", timestamp: at(4999) });
     beforeLink = "swap";
@@ -175,7 +175,7 @@ describe("PAR-1039 (F14.2): concurrent rotation", () => {
     expect(readActivityLog().entries.map((e) => e.query)).toEqual(["theirs", "ours"]);
   });
 
-  it("PAR-1039: on a file system without hard links, rotation falls back to a checked rename", () => {
+  it("on a file system without hard links, rotation falls back to a checked rename", () => {
     seed4000();
     beforeLink = "nolinks";
     const warnings: string[] = [];
@@ -186,7 +186,7 @@ describe("PAR-1039 (F14.2): concurrent rotation", () => {
     expect(warnings).toEqual(["vibectx: activity log rotated: 4000 entries moved to activity-000001.json"]);
   });
 
-  it("PAR-1039: the no-hard-link fallback never renames onto an archive another process already made", () => {
+  it("the no-hard-link fallback never renames onto an archive another process already made", () => {
     seed4000();
     const theirs = join(dir, "activity-000001.json");
     writeFileSync(theirs, "another process's archive\n", { mode: 0o600 });
@@ -200,7 +200,7 @@ describe("PAR-1039 (F14.2): concurrent rotation", () => {
     expect(readActivityLog().entries.some((e) => e.query === "ours")).toBe(true);
   });
 
-  it("PAR-1039: when the old name cannot be removed after archiving, no second archive name is left behind", () => {
+  it("when the old name cannot be removed after archiving, no second archive name is left behind", () => {
     seed4000();
     failUnlinkOf = activityLogPath();
     logOne("ours");
@@ -210,7 +210,7 @@ describe("PAR-1039 (F14.2): concurrent rotation", () => {
     expect(entries[entries.length - 1].query).toBe("ours");
   });
 
-  it("PAR-1039 audit (F-A1039-1): a second process rotating the same file mid-rotation does not lose its entry", () => {
+  it("a second process rotating the same file mid-rotation does not lose its entry", () => {
     seed4000();
     // Process B's whole logging call runs after process A has archived the full file but before
     // A removes the live name: B also sees the same full file and would rotate it too.
@@ -222,7 +222,7 @@ describe("PAR-1039 (F14.2): concurrent rotation", () => {
     expect(queries).toContain("ours");
   });
 
-  it("PAR-1039 audit pass 2: a stale marker replaced by another process's fresh one mid-handoff is not taken; that holder keeps it", async () => {
+  it("a stale marker replaced by another process's fresh one mid-handoff is not taken; that holder keeps it", async () => {
     const { statSync, utimesSync, existsSync } = await import("node:fs");
     seed4000();
     const st = statSync(activityLogPath());

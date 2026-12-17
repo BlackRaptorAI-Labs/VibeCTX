@@ -34,7 +34,7 @@ function write(name: string, content: string): void {
   writeFileSync(join(dir, name), content, "utf8");
 }
 
-describe("DEPENDENCY_DENYLIST / isDeniedDependency (PAR-656)", () => {
+describe("DEPENDENCY_DENYLIST / isDeniedDependency", () => {
   it("is an exported, documented constant with an npm and a pypi list", () => {
     expect(Object.keys(DEPENDENCY_DENYLIST).sort()).toEqual(["npm", "pypi"]);
     expect(DEPENDENCY_DENYLIST.npm).toContain("@types/*");
@@ -131,7 +131,7 @@ describe("parsePackageJsonDeps", () => {
   });
 });
 
-describe("parsePackageJsonVersions (A11/PAR-724): an exact pin, never a range's lower bound", () => {
+describe("parsePackageJsonVersions: an exact pin, never a range's lower bound", () => {
   it("captures a bare semver as an exact pin", () => {
     const versions = parsePackageJsonVersions(JSON.stringify({ dependencies: { next: "15.0.0" } }));
     expect(versions.get("next")).toBe("15.0.0");
@@ -187,7 +187,7 @@ describe("requirementName (PEP 508 → project name)", () => {
   );
 });
 
-describe("requirementVersion (A11/PAR-724): an == pin, never a range's lower bound", () => {
+describe("requirementVersion: an == pin, never a range's lower bound", () => {
   it.each([
     ["Django==5.0", "5.0"],
     ["httpx[http2]==0.27.0", "0.27.0"],
@@ -212,22 +212,22 @@ describe("requirementVersion (A11/PAR-724): an == pin, never a range's lower bou
     expect(requirementVersion("./local/path")).toBeUndefined();
   });
 
-  it("PAR-824 (item 3): a pip-compile-style hash-pinned line, already continuation-joined, still captures the version — the trailing --hash options are not part of it", () => {
+  it("a pip-compile-style hash-pinned line, already continuation-joined, still captures the version — the trailing --hash options are not part of it", () => {
     // `parseRequirementsTxt` joins the `\` continuation before this function ever sees the
     // line; this is that joined, single-logical-line shape.
     expect(requirementVersion('django==4.2.3 --hash=sha256:abc123 --hash=sha256:def456')).toBe("4.2.3");
     expect(requirementVersion('django==4.2.3     --hash=sha256:abc123')).toBe("4.2.3"); // extra join whitespace
   });
 
-  it("PAR-824 (item 4): a PEP 440 epoch pin is excluded from capture (VERSION_SHAPE does not accept `!`) rather than captured and then mis-flagged invalid downstream", () => {
-    // Before this fix: captured as "1!2.0" (the old ad-hoc shape allowed a bare `!`), then
-    // rejected at `resolvePackage`'s VERSION_SHAPE gate with a confusing "not a valid
-    // version/ref" verdict on a name that IS valid PEP 440. Now: not captured at all — `warm`
-    // proceeds as if unpinned, the same honest outcome an unparseable range already produces.
+  it("a PEP 440 epoch pin is excluded from capture (VERSION_SHAPE does not accept `!`) rather than captured and then mis-flagged invalid downstream", () => {
+    // Capturing "1!2.0" would only get it rejected at `resolvePackage`'s VERSION_SHAPE gate
+    // with a confusing "not a valid version/ref" verdict on a name that IS valid PEP 440. Not
+    // captured at all, `warm` proceeds as if unpinned, the same honest outcome an unparseable
+    // range already produces.
     expect(requirementVersion("pkg==1!2.0")).toBeUndefined();
   });
 
-  it("code-reviewer round 2, S4: requirementVersionRejection distinguishes 'no pin' from 'pinned, unsupported shape'", () => {
+  it("requirementVersionRejection distinguishes 'no pin' from 'pinned, unsupported shape'", () => {
     expect(requirementVersionRejection("pkg==1!2.0")).toBe("1!2.0"); // a pin exists, but requirementVersion can't capture it
     expect(requirementVersionRejection("pkg>=1.0")).toBeUndefined(); // no == pin at all — nothing to reject
     expect(requirementVersionRejection("pkg")).toBeUndefined(); // unpinned name
@@ -258,14 +258,14 @@ describe("parseRequirementsTxt", () => {
     expect(includes).toEqual(["requirements-base.txt", "requirements-extra.txt"]);
   });
 
-  it("A11/PAR-724: captures an == pin per name, first occurrence wins; a range or unpinned name is absent from the map", () => {
+  it("captures an == pin per name, first occurrence wins; a range or unpinned name is absent from the map", () => {
     const { versions } = parseRequirementsTxt(["django==4.2.3", "fastapi>=0.110", "uvicorn", "django==9.9.9  # ignored, first wins"].join("\n"));
     expect(versions.get("django")).toBe("4.2.3");
     expect(versions.has("fastapi")).toBe(false);
     expect(versions.has("uvicorn")).toBe(false);
   });
 
-  it("PAR-824 (item 3): a real pip-compile-style hash-pinned continuation line still captures the version", () => {
+  it("a real pip-compile-style hash-pinned continuation line still captures the version", () => {
     // The exact shape `pip-compile` emits: the requirement, a `\` continuation, then one or
     // more indented `--hash=sha256:...` lines.
     const text = ["django==4.2.3 \\", "    --hash=sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \\", "    --hash=sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"].join(
@@ -351,7 +351,7 @@ dependencies = ["nope"]
   });
 });
 
-describe("parsePyprojectVersions (A11/PAR-724): PEP 508 == pins and Poetry exact strings", () => {
+describe("parsePyprojectVersions: PEP 508 == pins and Poetry exact strings", () => {
   it("PEP 508 == pins from [project].dependencies / optional-dependencies / dependency-groups", () => {
     const versions = parsePyprojectVersions(`
 [project]
@@ -394,7 +394,7 @@ boto3 = { version = "1.0.0", extras = ["s3"] }
     expect(versions.has("boto3")).toBe(false); // ditto — inline table wins even though its version field looks exact
   });
 
-  it("skips a path/git/url Poetry source, same as parsePyprojectDeps does for names (R2)", () => {
+  it("skips a path/git/url Poetry source, same as parsePyprojectDeps does for names", () => {
     const versions = parsePyprojectVersions(`
 [tool.poetry.dependencies]
 local-lib = { path = "../local-lib", develop = true }
@@ -406,7 +406,7 @@ local-lib = { path = "../local-lib", develop = true }
     expect(parsePyprojectVersions("[tool.black]\nline-length = 88\n").size).toBe(0);
   });
 
-  it("(security-architect, A11/PAR-724 round 1 S-2 / round 2 T-1) rejects a path-traversal or slash-bearing Poetry version string — this is the manifest path that bypasses the MCP schema entirely, so the shape gate must hold here on its own", () => {
+  it("rejects a path-traversal or slash-bearing Poetry version string — this is the manifest path that bypasses the MCP schema entirely, so the shape gate must hold here on its own", () => {
     const versions = parsePyprojectVersions(`
 [tool.poetry.dependencies]
 evil = "../../../../evil/repo/HEAD"
@@ -497,7 +497,7 @@ describe("discoverProjectDependencies", () => {
     expect(out.notes).toEqual([]);
   });
 
-  it("A11/PAR-724: an exact pin from each manifest format threads through to ProjectDependency.version; a range does not", () => {
+  it("an exact pin from each manifest format threads through to ProjectDependency.version; a range does not", () => {
     write("package.json", JSON.stringify({ dependencies: { next: "15.0.0", react: "^19.0.0" } }));
     write("pyproject.toml", '[project]\ndependencies = ["fastapi==0.110.0", "httpx>=0.27"]\n');
     write("requirements.txt", "django==4.2.3\nuvicorn\n");
@@ -512,7 +512,7 @@ describe("discoverProjectDependencies", () => {
     ]);
   });
 
-  it("code-reviewer round 2, S4: an epoch-pinned dependency (unsupported version shape) is disclosed in `notes`, not silently dropped", () => {
+  it("an epoch-pinned dependency (unsupported version shape) is disclosed in `notes`, not silently dropped", () => {
     write("requirements.txt", "pkg==1!2.0\ndjango==4.2.3\n");
     const out = discoverProjectDependencies(dir);
     // The name is still discovered, just without a `version` — the SAME outcome an unparseable
@@ -606,7 +606,7 @@ describe("discoverProjectDependencies — hostile or oversized input", () => {
   });
 });
 
-describe("N-1 / N-3 — a BOM does not break a manifest, and every parser is guarded", () => {
+describe("a BOM does not break a manifest, and every parser is guarded", () => {
   const BOM = "﻿";
   it("a BOM-prefixed package.json, package-lock.json, requirements.txt and pyproject.toml all parse", () => {
     expect(parsePackageJsonDeps(BOM + JSON.stringify({ dependencies: { next: "15" } }))).toEqual(["next"]);
@@ -625,9 +625,9 @@ describe("N-1 / N-3 — a BOM does not break a manifest, and every parser is gua
   });
 });
 
-describe("S1 — no super-linear parsing: 1 MiB pathological lines finish inside the budget", () => {
+describe("no super-linear parsing: 1 MiB pathological lines finish inside the budget", () => {
   const MiB = 1024 * 1024;
-  /** Q-4: a wall-clock budget on a shared CI box is a flake generator, so it is set well above
+  /** A wall-clock budget on a shared CI box is a flake generator, so it is set well above
    *  any linear scan of a megabyte (measured: single-digit ms here) and far below the
    *  super-linear behaviour it exists to catch (measured before the fix: 11.3 s at 3000 spaces
    *  for the TOML header, 31.8 s at 4000 for the pnpm key). Anything between the two is a
@@ -666,10 +666,9 @@ describe("S1 — no super-linear parsing: 1 MiB pathological lines finish inside
     expect(took(() => parsePackageJsonDeps(JSON.stringify({ dependencies: { x: "npm:" + "a".repeat(MiB), y: "npm:@" + "a".repeat(MiB) } })))).toBeLessThan(BUDGET_MS);
   });
   it("tripwire: the module's remaining regex literals are exactly the allow-listed linear ones", () => {
-    // A8 / PAR-721 (Move 3): cleanText, and its control/bidi character class, moved to
-    // src/text.ts — it is no longer in this file's regex inventory. The equivalent tripwire
-    // over text.ts (the same expected literal) lives in test/text.test.ts; this row is
-    // removed here, not weakened, because the pattern it guarded is no longer here to guard.
+    // cleanText, and its control/bidi character class, live in src/text.ts — not in this
+    // file's regex inventory. The equivalent tripwire over text.ts (the same expected literal)
+    // lives in test/text.test.ts.
     const src = readFileSync(new URL("../src/project-deps.ts", import.meta.url), "utf8")
       .replace(/\/\*[\s\S]*?\*\//g, "") // block comments
       .replace(/\/\/.*$/gm, ""); // line comments
@@ -678,16 +677,14 @@ describe("S1 — no super-linear parsing: 1 MiB pathological lines finish inside
       new Set([
         "\\r\\n?", // fixed width
         "\\\\\\n\\s*", // anchored on a literal backslash-newline
-        // A11/PAR-724: two more, both a single character class (no nested quantifier, no
-        // alternation) applied linearly, the same class this tripwire already accepts —
-        // POETRY_RANGE_CHARS was removed (security-architect S-2): the Poetry version branch
-        // now shares VERSION_SHAPE (imported from package-names.ts, so no new literal here).
+        // Exact-version parsing adds the one literal below, applied linearly; the Poetry
+        // version branch shares VERSION_SHAPE (imported from package-names.ts, so no new
+        // literal here).
         "^\\d+\\.\\d+\\.\\d+(?:[-+][0-9A-Za-z.-]+)?$", // EXACT_SEMVER — anchored, one optional group
-        // PAR-824 (item 4): `requirementVersion`'s own ad-hoc exact-version-token shape
-        // (`^[A-Za-z0-9][A-Za-z0-9.+!_-]*$`) is gone — it now shares `VERSION_SHAPE` too, for
-        // the same reason the Poetry branch already does (one definition, D-48), which also
-        // closes its missing length cap and its stray, non-PEP-440 bare `!` acceptance. `\s+`
-        // (PAR-824 item 3) trims a trailing `--hash=sha256:…` (and further `--hash=…` options)
+        // `requirementVersion` has no ad-hoc exact-version-token shape of its own (such as
+        // `^[A-Za-z0-9][A-Za-z0-9.+!_-]*$`) — it shares `VERSION_SHAPE` too, for the same
+        // reason the Poetry branch does (one definition), which gives it a length cap and
+        // rejects a non-PEP-440 bare `!`. `\s+` trims a trailing `--hash=sha256:…` (and further `--hash=…` options)
         // off a `pip-compile`-joined continuation line before the version shape check runs — a
         // single bounded quantifier on one character class, the same linear shape every other
         // literal here already is.
@@ -697,7 +694,7 @@ describe("S1 — no super-linear parsing: 1 MiB pathological lines finish inside
   });
 });
 
-describe("R2 — poetry inline tables with path / git / url are local or VCS sources, skipped", () => {
+describe("poetry inline tables with path / git / url are local or VCS sources, skipped", () => {
   it("skips them and keeps version-only inline tables", () => {
     expect(
       parsePyprojectDeps(`
@@ -713,7 +710,7 @@ pinned = { version = "1.0", extras = ["s3"] }
   });
 });
 
-describe("S2 / D-09 — symlinks are refused, and nothing outside the project is ever read", () => {
+describe("symlinks are refused, and nothing outside the project is ever read", () => {
   const CANARY = "zz-canary-outside-project";
   let outside: string;
   beforeEach(() => {
@@ -777,7 +774,7 @@ describe("S2 / D-09 — symlinks are refused, and nothing outside the project is
     expect(JSON.stringify(out)).not.toContain(CANARY);
   });
 
-  it("Q-1: a -r include that lands OUTSIDE the project is reported as outside, not merely as a symlink — the realpath-containment branch decides", () => {
+  it("a -r include that lands OUTSIDE the project is reported as outside, not merely as a symlink — the realpath-containment branch decides", () => {
     // Lexically `linked.txt` and `linkdir/requirements.txt` are inside the project; their real
     // paths are not. Neuter the containment branch in checkPath (`return "ok"`) and these two
     // notes become "skipped (symlink)", so this assertion goes red.
@@ -793,7 +790,7 @@ describe("S2 / D-09 — symlinks are refused, and nothing outside the project is
     expect(JSON.stringify(out)).not.toContain(CANARY);
   });
 
-  it("Q-1: a symlink that stays INSIDE the project is still refused, and still says so — D-09 is unchanged for in-project links", () => {
+  it("a symlink that stays INSIDE the project is still refused, and still says so — the symlink refusal holds for in-project links", () => {
     mkdirSync(join(dir, "real"));
     writeFileSync(join(dir, "real", "base.txt"), "httpx\n", "utf8");
     symlinkSync(join(dir, "real", "base.txt"), join(dir, "inside-link.txt"));
@@ -827,7 +824,7 @@ describe("S2 / D-09 — symlinks are refused, and nothing outside the project is
   });
 });
 
-describe("S3 — control, bidi and zero-width characters never reach a note or a manifest name", () => {
+describe("control, bidi and zero-width characters never reach a note or a manifest name", () => {
   const ESC = "\u001b";
   const BEL = "\u0007";
   it("an escape sequence in a file name and an OSC-8 sequence in an include are stripped from the notes", () => {
@@ -836,9 +833,9 @@ describe("S3 — control, bidi and zero-width characters never reach a note or a
     const out = discoverProjectDependencies(dir);
     const all = JSON.stringify(out);
     expect(all).not.toMatch(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/);
-    expect(out.manifests).toEqual(["requirements.txt", "requirements-[31mred[0m.txt"]);
+    expect(out.manifests).toEqual(["requirements.txt", "requirements-red.txt"]);
     expect(out.notes).toEqual([
-      "requirements.txt: -r ]8;;https://evil.examplemissing]8;;.txt not found; skipped",
+      "requirements.txt: -r missing.txt not found; skipped",
       "requirements.txt: -r evil.txt not found; skipped",
     ]);
   });

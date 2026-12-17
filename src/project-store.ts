@@ -11,7 +11,7 @@ import { writeStderrWarning } from "./redact-paths.js";
 import { MAX_NAME_LENGTH } from "./package-names.js";
 
 /**
- * Project records for `vibectx warm` (PAR-656): `<cacheRoot>/projects/<hash>.json`, one
+ * Project records for `vibectx warm`: `<cacheRoot>/projects/<hash>.json`, one
  * per project directory. Schema 3 stores a directory hash instead of the personal path;
  * the `dir` field remains in the in-memory ProjectRecord only.
  * `hash` is the first 32 hex characters of SHA-256 over the normalised absolute path, so
@@ -20,8 +20,8 @@ import { MAX_NAME_LENGTH } from "./package-names.js";
  *
  * Same discipline as resolved.json — and the same reason: the cache directory is a trust
  * boundary, so the file is written atomically (temp file + rename) and EVERY field is
- * re-validated on read against the rule that field has, not merely typechecked. In full
- * (K1): schema 3's `dirHash` must match the directory asked for (schema 2's legacy
+ * re-validated on read against the rule that field has, not merely typechecked. In full:
+ * schema 3's `dirHash` must match the directory asked for (schema 2's legacy
  * `dir` is accepted only when it matches exactly),
  * `manifests` must be an array of bounded strings (each cleaned), `warmedAt` must be a strict
  * ISO-8601 UTC instant (`Date.parse` alone accepts `2020-01-01 (‮evil)`, and that string
@@ -34,32 +34,32 @@ import { MAX_NAME_LENGTH } from "./package-names.js";
  * over 214 characters and a `url` that is not an https URL passing `sanitizeRemoteUrl` drop
  * that FIELD; a `note` over 512 characters is truncated on read, while new writes omit
  * path-bearing notes. Every surviving string passes through `cleanText`. A corrupt file
- * reads as absent. Upgrade policy (K2): schema 2 is read for its recent-failure memo and
+ * reads as absent. Upgrade policy: schema 2 is read for its recent-failure memo and
  * replaced on the next write; still older versions are ignored on read and replaced (an older
  * vibectx wrote it; this version owns the format now); a HIGHER one is ignored on read and
  * never overwritten (a newer vibectx owns it — refuse, with a note on stderr). A record
  * whose identity does not match the directory asked for is treated as absent.
  *
- * The record is read for one decision only (R3): a dependency it shows `unresolved` with a
+ * The record is read for one decision only: a dependency it shows `unresolved` with a
  * `failedAt` inside the last 24 h is reported `unresolved (recent)` on the next run without
  * spending a resolution slot, unless `--force`. Nothing else consults it.
  */
 
 /** Bumped when a key is renamed, removed or changes meaning — and when a WarmStatus value is
- *  added or removed (K3): a reader validates `status` against WARM_STATUSES and drops rows
+ *  added or removed: a reader validates `status` against WARM_STATUSES and drops rows
  *  with an unknown one, so a new value under the same version would silently lose rows for
  *  older readers. The ACCEPTED TIMESTAMP SHAPE is part of schemaVersion 1 on the same
  *  grounds: `warmedAt` and `failedAt` are strict ISO-8601 UTC instants (`…Z`), and a reader
  *  of this version treats any other shape as a corrupt record (`warmedAt`) or a bad row
  *  (`failedAt`) — so widening it, to an offset like `+01:00` for instance, requires a version
- *  bump exactly as the status vocabulary does. Version 1 is the first shipped shape (0.2.0).
+ *  bump exactly as the status vocabulary does. Version 1 is the first shipped shape.
  *
- *  Bumped to 2 (A16/PAR-725): "not found" added to WARM_STATUSES — the existence signal (a
+ *  Bumped to 2: "not found" added to WARM_STATUSES — the existence signal (a
  *  dependency name that does not exist in npm or PyPI, distinct from `unresolved`'s "exists,
- *  no reachable docs"). Per the K3 rule above: a reader still on version 1 that saw a "not
+ *  no reachable docs"). Per the rule above: a reader still on version 1 that saw a "not
  *  found" row under an unchanged schemaVersion would silently drop it with no warning; the
- *  bump makes that reader refuse the whole file instead (K2's "newer schemaVersion" note),
- *  which is the honest failure mode. Schema 3 (PAR-993) replaces persisted `dir` with its
+ *  bump makes that reader refuse the whole file instead (the "newer schemaVersion" note),
+ *  which is the honest failure mode. Schema 3 replaces persisted `dir` with its
  *  full hash and omits path-bearing free-text row notes. */
 export const PROJECT_RECORD_SCHEMA_VERSION = 3;
 const warnedLegacyProjectRecords = new Set<string>();
@@ -104,7 +104,7 @@ export interface WarmRow {
   /** One plain phrase of detail: why unresolved, that a stale copy was kept, … */
   note?: string;
   /** ISO time of the resolution failure behind an `unresolved` / `unresolved (recent)` row —
-   *  the memo's clock (R3); carried over unchanged while the memo holds. */
+   *  the memo's clock; carried over unchanged while the memo holds. */
   failedAt?: string;
 }
 
@@ -141,9 +141,9 @@ export function projectRecordPath(dir: string): string {
 }
 
 /**
- * Build a row with its keys in the documented order (K1): name, ecosystem, source, library?,
+ * Build a row with its keys in the documented order: name, ecosystem, source, library?,
  * status, url?, note?, failedAt?. Every writer goes through here, which makes it the one
- * place S3 has to hold: each free-text field passes through `cleanText`, so a control, bidi
+ * place output cleaning has to hold: each free-text field passes through `cleanText`, so a control, bidi
  * or zero-width character out of a manifest, a resolver message or a previous project record
  * cannot reach the table, the tool's text, OR the `--json` report — the renderers clean
  * again, but the JSON has no renderer to clean it.
@@ -163,12 +163,12 @@ export function makeWarmRow(fields: {
   const source = cleanText(fields.source);
   const library = fields.library === undefined ? undefined : cleanText(fields.library);
   const row: WarmRow = library !== undefined ? { name, ecosystem, source, library, status } : { name, ecosystem, source, status };
-  // PAR-806/PAR-815 (Phase 4) — `url` is display-only here (verified: `readProjectRecord`'s
-  // result is used for `warmedAt`/`recentFailures` decisions keyed by name+ecosystem, never by
-  // this field — see `warm.ts`'s `recentFailures`), so it is safe to redact at write time,
-  // closing BOTH the on-disk project-record leak (PAR-806) and the `warm_project` table/`--json`
-  // `url` column (PAR-815) with one fix: `formatWarmTable` and the MCP tool both render this
-  // same `WarmRow.url`, and `warm --json` serializes it directly.
+  // `url` is display-only here (`readProjectRecord`'s result is used for
+  // `warmedAt`/`recentFailures` decisions keyed by name+ecosystem, never by this field — see
+  // `warm.ts`'s `recentFailures`), so it is safe to redact at write time, which keeps query
+  // strings, fragments and credentials out of BOTH the on-disk project record and the
+  // `warm_project` table/`--json` `url` column at once: `formatWarmTable` and the MCP tool
+  // both render this same `WarmRow.url`, and `warm --json` serializes it directly.
   if (fields.url !== undefined) row.url = cleanText(redactUrlForDisplay(fields.url));
   if (fields.note !== undefined) row.note = cleanText(fields.note);
   if (fields.failedAt !== undefined) row.failedAt = fields.failedAt;
@@ -247,7 +247,7 @@ function cleanNote(value: unknown): string | undefined {
 }
 
 /**
- * Validate one persisted row (K1). The file is a trust boundary — anything with write access
+ * Validate one persisted row. The file is a trust boundary — anything with write access
  * to the cache directory can put a row here, and every field lands in a table a person and a
  * model both read — so each field is re-validated with the rule that field actually has:
  *
@@ -257,7 +257,7 @@ function cleanNote(value: unknown): string | undefined {
  *              ≤ 256 characters, non-empty once cleaned, no NUL, not absolute (no leading
  *              `/` or `\`, no `X:` drive), no `..` segment on either separator. Any other
  *              character is fine — `треб/extra.txt` is a real manifest path, not an attack.)
- *   status     one of WARM_STATUSES             — row dropped otherwise (K3)
+ *   status     one of WARM_STATUSES             — row dropped otherwise
  *   failedAt   a strict ISO-8601 instant when present — row dropped otherwise
  *   library    1…214 characters                 — FIELD dropped otherwise
  *   url        passes sanitizeRemoteUrl (https, no credentials, no forbidden host)
@@ -265,7 +265,7 @@ function cleanNote(value: unknown): string | undefined {
  *   note       ≤ 512 characters                 — TRUNCATED, never dropped
  *
  * Every surviving string also passes through `cleanText`, so no control, bidi or zero-width
- * character reaches the renderer (S3).
+ * character reaches the renderer.
  */
 function toWarmRow(raw: unknown): WarmRow | undefined {
   if (!isRecord(raw)) return undefined;
@@ -273,7 +273,7 @@ function toWarmRow(raw: unknown): WarmRow | undefined {
   if (typeof name !== "string" || name.length === 0 || name.length > MAX_NAME) return undefined;
   if (ecosystem !== "npm" && ecosystem !== "pypi") return undefined;
   if (!validSource(source)) return undefined;
-  if (typeof status !== "string" || !(WARM_STATUSES as readonly string[]).includes(status)) return undefined; // K3: unknown status → row dropped
+  if (typeof status !== "string" || !(WARM_STATUSES as readonly string[]).includes(status)) return undefined; // unknown status → row dropped
   if (failedAt !== undefined && !validIsoInstant(failedAt)) return undefined;
   return makeWarmRow({
     name,
@@ -311,15 +311,15 @@ export function toProjectRecord(parsed: unknown, dir: string): ProjectRecord | u
 }
 
 /** The record for `dir`, or undefined when absent, corrupt, of an unsupported schema, for another dir,
- *  or (PAR-859) a symlink rather than the regular file `writeProjectRecord` writes —
+ *  or a symlink rather than the regular file `writeProjectRecord` writes —
  *  `isRegularFile` (`atomic-store.ts`, `lstat`, never `stat`) refuses to follow a link planted at
  *  this project's record path. `writeProjectRecord` does NOT read this function's result to merge
- *  before writing (CONFIRMED by reading it: it serialises the `record` argument it was handed
+ *  before writing (it serialises the `record` argument it was handed
  *  directly), so this closes a served-and-discarded read only, not a read-merge-persist one —
  *  contrast `resolved-store.ts`'s `readResolvedEntries` and `doctor-store.ts`'s
  *  `readDoctorVerdicts`, which are both.
  *
- *  code-reviewer (Phase 1b review round) PROVED the leaf-only guard above is not enough alone: a
+ *  The leaf-only guard above is not enough alone: a
  *  symlinked cache ROOT (an intermediate component of `projectRecordPath(dir)`, not the leaf
  *  `isRegularFile` inspects) whose target genuinely holds a real record is resolved for traversal
  *  regardless, so the leaf check never even sees a symlink. `isRealDirectory(cacheRoot())`
@@ -344,19 +344,19 @@ export function readProjectRecord(dir: string): ProjectRecord | undefined {
 /**
  * Write the record for `record.dir` via a temp file and rename (readers see the old or the
  * new file, never a partial one). Returns false, with a note via `warn`, when the file on
- * disk belongs to a NEWER schema version (K2), or the root/projects directory is refused.
+ * disk belongs to a NEWER schema version, or the root/projects directory is refused.
  * The optional refusal callback lets report callers distinguish these false outcomes.
  */
 export function writeProjectRecord(record: ProjectRecord, warn: (message: string) => void = (m) => writeStderrWarning(m), onRefusal?: (reason: "cache-root" | "projects-directory" | "newer-schema") => void): boolean {
   const dir = normaliseProjectDir(record.dir);
   const path = projectRecordPath(dir);
-  // PAR-805: the ROOT first, THEN `projects/` — two `ensureCacheRoot` calls, not one, for the
+  // The ROOT first, THEN `projects/` — two `ensureCacheRoot` calls, not one, for the
   // identical reason `cache.ts`'s `writeCache` calls it twice (see that function's own
   // comment): calling it only on `join(cacheRoot(), "projects")` never triggers the
   // pre-existing-loose-ROOT warning at all, because `ensureCacheRoot`'s own check is
-  // `dir === cacheRoot()`, which `<root>/projects` can never equal — VERIFIED (this file's own
-  // investigation): a root pre-existing at 0777 produced zero warnings through the single-call
-  // version of this fix. Calling it on the root first closes that gap; calling it again on
+  // `dir === cacheRoot()`, which `<root>/projects` can never equal — a root pre-existing at
+  // 0777 would produce zero warnings through a single call on `projects/`. Calling it on the
+  // root first closes that gap; calling it again on
   // `projects/` still creates (or confirms) that subdirectory at 0700 exactly as before.
   const root = cacheRoot();
   // Wrapped: this module's own `warn` default has no trailing newline, unlike
@@ -364,7 +364,7 @@ export function writeProjectRecord(record: ProjectRecord, warn: (message: string
   // full reasoning. Only the ROOT call ever actually emits a message (the subdirectory can
   // never equal `cacheRoot()`), but both are wrapped identically for consistency.
   const emit = (m: string): void => warn(`${m}\n`);
-  // PAR-859: each call now checked and bailed on independently, not just chained — a symlink
+  // Each call is checked and bailed on independently, not just chained — a symlink
   // could be planted specifically at `projects/` with a perfectly real root (or vice versa), so
   // the root being refused must stop this function BEFORE it even attempts the subdirectory call,
   // and the subdirectory being refused (with a real root) must stop it just the same.
@@ -389,12 +389,12 @@ export function writeProjectRecord(record: ProjectRecord, warn: (message: string
     null,
     2,
   );
-  // PAR-805 (F-7 file-mode half): owner-only, self-healing across every write.
+  // Owner-only file mode, self-healing across every write.
   writeAtomic(path, body, { mode: 0o600 });
   return true;
 }
 
-/** The one line list_libraries appends when a record exists for the working directory. S3:
+/** The one line list_libraries appends when a record exists for the working directory.
  *  `dir` and `warmedAt` pass through `cleanText` here as well as being validated on read —
  *  this function is the render boundary, and it must hold for any ProjectRecord it is handed,
  *  not only for one that came back through `toProjectRecord`. */

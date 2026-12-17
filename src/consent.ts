@@ -3,8 +3,12 @@ import { join } from "node:path";
 import { isRegularFile, newerSchemaVersion, writeAtomic } from "./atomic-store.js";
 import { cacheRoot, cacheRootReadable, ensureCacheRoot, readBoundedRegularFile } from "./cache.js";
 
-export type NetworkDecision = "allowed" | "declined" | "disclosed";
-export type ConsentVia = "elicitation" | "fallback" | "cli";
+/** Only an explicit answer is ever saved. A record from 0.3.1 holding "disclosed" (written
+ *  after a cancel, a timeout, an unreadable answer, a client that could not ask, or a first CLI
+ *  command) is not an answer: `readConsent` returns undefined for it, so the person is asked
+ *  again, or a client that cannot ask gets the docs-only mode. */
+export type NetworkDecision = "allowed" | "declined";
+export type ConsentVia = "elicitation" | "cli";
 export interface ConsentRecord {
   schemaVersion: 1;
   network: NetworkDecision;
@@ -31,8 +35,8 @@ export function readConsent(): ConsentRecord | undefined {
     if (typeof value !== "object" || value === null || Array.isArray(value)) return undefined;
     const record = value as Record<string, unknown>;
     if (record.schemaVersion !== CONSENT_SCHEMA_VERSION) return undefined;
-    if (record.network !== "allowed" && record.network !== "declined" && record.network !== "disclosed") return undefined;
-    if (record.via !== "elicitation" && record.via !== "fallback" && record.via !== "cli") return undefined;
+    if (record.network !== "allowed" && record.network !== "declined") return undefined;
+    if (record.via !== "elicitation" && record.via !== "cli") return undefined;
     if (typeof record.decidedAt !== "string" || record.decidedAt.length > 64) return undefined;
     return record as unknown as ConsentRecord;
   } catch {
@@ -59,6 +63,14 @@ export function saveConsent(network: NetworkDecision, via: ConsentVia): boolean 
 }
 
 /** Reset is exact-target only: a symlink must be refused, never unlinked as a shortcut. */
+/** The one command a reply names when it skipped network work that needs explicit consent. */
+export const CONSENT_ALLOW_COMMAND = "vibectx consent allow";
+
+/** Model-visible line for a skipped npm/PyPI lookup: what was skipped, and how to allow it. */
+export function registryLookupSkipped(what: string): string {
+  return `${what} was not looked up on npm/PyPI: that sends package names (and pinned versions) to the registries, and network access has not been explicitly allowed. To allow it, run: ${CONSENT_ALLOW_COMMAND}`;
+}
+
 export function resetConsent(): boolean {
   if (!cacheRootReadable()) return false;
   const path = consentPath();

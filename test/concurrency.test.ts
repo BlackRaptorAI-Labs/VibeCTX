@@ -1,10 +1,10 @@
 import { describe, it, expect } from "vitest";
+import { getEventListeners } from "node:events";
 import { mapLimit, Semaphore } from "../src/concurrency.js";
 
 /**
- * mapLimit's first direct tests (A8 / PAR-721, Move 1): it had none before this move — only
- * indirect coverage through doctor / warm / autowarm. Moved verbatim out of doctor.ts, so its
- * behaviour is unchanged; these tests pin that behaviour at its new address.
+ * mapLimit's direct tests. Its callers (doctor / warm / autowarm) cover it only indirectly;
+ * these tests pin its own behaviour in src/concurrency.ts.
  */
 describe("mapLimit", () => {
   it("returns results in input order, even when completions arrive out of order", async () => {
@@ -92,9 +92,91 @@ describe("mapLimit", () => {
   });
 });
 
-/** PAR-853 — Semaphore's own tests: the shared-across-independent-callers property mapLimit
+/** Semaphore's own tests: the shared-across-independent-callers property mapLimit
  *  cannot provide (its own tests above all bound ONE fixed, known-upfront list). */
 describe("Semaphore", () => {
+  it("rejects a cancelled queued acquisition before a held slot is released", async () => {
+    const sem = new Semaphore(1);
+    const held = await sem.acquire();
+    const controller = new AbortController();
+    const reason = new Error("queued request cancelled");
+    const cancelled = sem.acquire(controller.signal);
+    const rejection = expect(cancelled).rejects.toBe(reason);
+    controller.abort(reason);
+    try {
+      // The only slot is still held: cancellation must not wait for its release.
+      await rejection;
+      expect(getEventListeners(controller.signal, "abort")).toHaveLength(0);
+    } finally { held(); }
+    const release = await sem.acquire();
+    release();
+  });
+
+  it("removes cancelled waiters while preserving FIFO and the slot limit for survivors", async () => {
+    const sem = new Semaphore(1);
+    const held = await sem.acquire();
+    const controller = new AbortController();
+    const order: number[] = [];
+    const first = sem.acquire().then((release) => { order.push(1); return release; });
+    const cancelled = sem.acquire(controller.signal);
+    const cancellation = expect(cancelled).rejects.toMatchObject({ name: "AbortError" });
+    const last = sem.acquire().then((release) => { order.push(3); return release; });
+    controller.abort();
+    await cancellation;
+    expect(order).toEqual([]);
+    held();
+    const releaseFirst = await first;
+    expect(order).toEqual([1]);
+    releaseFirst();
+    releaseFirst(); // Cancellation must not compromise idempotent release either.
+    const releaseLast = await last;
+    expect(order).toEqual([1, 3]);
+    let extraGranted = false;
+    const extra = sem.acquire().then((release) => { extraGranted = true; return release; });
+    await Promise.resolve();
+    expect(extraGranted).toBe(false);
+    releaseLast();
+    (await extra)();
+  });
+
+  it("rejects an already aborted signal without consuming a free slot", async () => {
+    const sem = new Semaphore(1);
+    const controller = new AbortController();
+    controller.abort("already cancelled");
+    await expect(sem.acquire(controller.signal)).rejects.toBe("already cancelled");
+    expect(getEventListeners(controller.signal, "abort")).toHaveLength(0);
+    (await sem.acquire())();
+  });
+
+  it("cleans listeners on grant and does not revoke a slot that has already been acquired", async () => {
+    const sem = new Semaphore(1);
+    const held = await sem.acquire();
+    const controller = new AbortController();
+    const pending = sem.acquire(controller.signal);
+    expect(getEventListeners(controller.signal, "abort")).toHaveLength(1);
+    held();
+    const release = await pending;
+    expect(getEventListeners(controller.signal, "abort")).toHaveLength(0);
+    controller.abort();
+    let nextGranted = false;
+    const next = sem.acquire().then((r) => { nextGranted = true; return r; });
+    await Promise.resolve();
+    expect(nextGranted).toBe(false);
+    release();
+    (await next)();
+  });
+
+  it("cannot have its cancellation listener suppressed by another signal observer", async () => {
+    const sem = new Semaphore(1);
+    const held = await sem.acquire();
+    const controller = new AbortController();
+    controller.signal.addEventListener("abort", (event) => event.stopImmediatePropagation(), { once: true });
+    const pending = sem.acquire(controller.signal);
+    const cancellation = expect(pending).rejects.toMatchObject({ name: "AbortError" });
+    controller.abort();
+    try { await cancellation; } finally { held(); }
+  });
+
   it("never lets more than `limit` acquires be held at once, across calls that arrive at arbitrary times", async () => {
     const sem = new Semaphore(3);
     let inFlight = 0;

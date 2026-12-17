@@ -1,6 +1,6 @@
 /**
- * Autowarm's live process state — the module that owns it AND its mutators (A8 / PAR-721,
- * Move 5; probed and recorded as D-68). Mutating an imported `const` Set across a module
+ * Autowarm's live process state — the module that owns it AND its mutators. Mutating an
+ * imported `const` Set across a module
  * boundary is legal; reassigning an imported `let` is not (TS2632 at compile time, or
  * TS2540 / a runtime TypeError on the `import * as ns` workaround). So `started` can only
  * be flipped from inside this module, through `markAutowarmStarted`, never by an importer

@@ -77,7 +77,7 @@ describe("resolved store (<cacheRoot>/resolved.json)", () => {
     expect(entries[1]).toEqual(httpx);
   });
 
-  it("PAR-825/D-90: two PEP-503-twin PyPI spellings collapse to ONE persisted record (last save wins), an npm/arbitrary twin pair correctly stays as two", () => {
+  it("two PEP-503-twin PyPI spellings collapse to ONE persisted record (last save wins), an npm/arbitrary twin pair correctly stays as two", () => {
     const httpxHyphen: LibraryEntry = { ...httpx, name: "typing-extensions" };
     const httpxUnderscore: LibraryEntry = { ...httpx, name: "typing_extensions", urls: ["https://pypi.org/typing-extensions-v2.txt"] };
     saveResolvedEntry(httpxHyphen);
@@ -147,7 +147,7 @@ describe("resolved store (<cacheRoot>/resolved.json)", () => {
     expect(readResolvedEntries()[0].allowedHosts).toEqual(["hono.dev", "docs.hono.dev"]);
   });
 
-  it("PAR-1031: reads valid schema-1 records without rewriting and still validates untrusted fields", () => {
+  it("reads valid schema-1 records without rewriting and still validates untrusted fields", () => {
     const path = resolvedStorePath();
     const raw = JSON.stringify({ schemaVersion: 1, entries: [
       { ...hono, allowedHosts: ["*.internal", "evil.example.net"] },
@@ -158,7 +158,7 @@ describe("resolved store (<cacheRoot>/resolved.json)", () => {
     expect(readFileSync(path, "utf8")).toBe(raw);
   });
 
-  it("PAR-1031: saving a pinned record upgrades schema 1 while retaining other valid resolutions", () => {
+  it("saving a pinned record upgrades schema 1 while retaining other valid resolutions", () => {
     const path = resolvedStorePath();
     writeFileSync(path, JSON.stringify({ schemaVersion: 1, entries: [hono, httpx] }), "utf8");
     const pinned = { ...hono, versionedDocuments: [
@@ -169,7 +169,7 @@ describe("resolved store (<cacheRoot>/resolved.json)", () => {
     expect(JSON.parse(readFileSync(path, "utf8")).schemaVersion).toBe(RESOLVED_SCHEMA_VERSION);
   });
 
-  it("PAR-1031: validates persisted versioned documents and retains distinct exact pins across saves", () => {
+  it("validates persisted versioned documents and retains distinct exact pins across saves", () => {
     const v1 = "https://raw.githubusercontent.com/honojs/hono/refs/tags/v1.0.0/README.md";
     const v2 = "https://raw.githubusercontent.com/honojs/hono/refs/tags/v2.0.0/README.md";
     expect(toResolvedEntry({ ...hono, versionedDocuments: [{ version: "../../escape", url: v1 }] })).toBeUndefined();
@@ -182,7 +182,7 @@ describe("resolved store (<cacheRoot>/resolved.json)", () => {
     ]);
   });
 
-  it("PAR-988: strips query-bearing metadata URLs when loading an older resolved record", () => {
+  it("strips query-bearing metadata URLs when loading an older resolved record", () => {
     const entry = toResolvedEntry({
       ...hono,
       resolved: {
@@ -195,7 +195,7 @@ describe("resolved store (<cacheRoot>/resolved.json)", () => {
     expect(entry?.resolved?.docsUrl).toBe("https://docs.hono.dev/ref");
   });
 
-  it("PAR-991: reading legacy query tokens warns once without rewriting or losing valid entries", () => {
+  it("reading legacy query tokens warns once without rewriting or losing valid entries", () => {
     const path = resolvedStorePath();
     const raw = JSON.stringify({ schemaVersion: RESOLVED_SCHEMA_VERSION, entries: [
       { ...hono, resolved: { ...hono.resolved, homepage: "https://hono.dev/guide?token=QUERY_MARKER", docsUrl: "https://docs.hono.dev/ref?token=QUERY_MARKER" } },
@@ -221,7 +221,7 @@ describe("resolved store (<cacheRoot>/resolved.json)", () => {
     expect(statSync(path).mode & 0o777).toBe(beforeMode);
   });
 
-  it("PAR-991: homepage-only legacy query triggers the cleanup warning", () => {
+  it("homepage-only legacy query triggers the cleanup warning", () => {
     const path = resolvedStorePath();
     const raw = JSON.stringify({ schemaVersion: RESOLVED_SCHEMA_VERSION, entries: [
       { ...hono, resolved: { ...hono.resolved, homepage: "https://hono.dev/guide?token=QUERY_MARKER" } },
@@ -238,7 +238,7 @@ describe("resolved store (<cacheRoot>/resolved.json)", () => {
     }
   });
 
-  it("PAR-991: docsUrl-only legacy query triggers the cleanup warning", () => {
+  it("docsUrl-only legacy query triggers the cleanup warning", () => {
     const path = resolvedStorePath();
     const raw = JSON.stringify({ schemaVersion: RESOLVED_SCHEMA_VERSION, entries: [
       { ...httpx, resolved: { ...httpx.resolved, docsUrl: "https://www.python-httpx.org/guide?token=QUERY_MARKER" } },
@@ -255,7 +255,7 @@ describe("resolved store (<cacheRoot>/resolved.json)", () => {
     }
   });
 
-  it("PAR-991: a newer-schema resolved file is never rewritten by legacy query scrubbing", () => {
+  it("a newer-schema resolved file is never rewritten by legacy query scrubbing", () => {
     const path = resolvedStorePath();
     const raw = JSON.stringify({ schemaVersion: RESOLVED_SCHEMA_VERSION + 1, entries: [
       { ...hono, resolved: { ...hono.resolved, homepage: "https://hono.dev/?token=QUERY_MARKER" } },
@@ -265,7 +265,7 @@ describe("resolved store (<cacheRoot>/resolved.json)", () => {
     expect(readFileSync(path, "utf8")).toBe(raw);
   });
 
-  it("PAR-991: a symlinked resolved file is not followed or rewritten by legacy query scrubbing", () => {
+  it("a symlinked resolved file is not followed or rewritten by legacy query scrubbing", () => {
     const target = join(dir, "target.json");
     const raw = JSON.stringify({ schemaVersion: RESOLVED_SCHEMA_VERSION, entries: [
       { ...hono, resolved: { ...hono.resolved, homepage: "https://hono.dev/?token=QUERY_MARKER" } },
@@ -277,7 +277,7 @@ describe("resolved store (<cacheRoot>/resolved.json)", () => {
     expect(readFileSync(target, "utf8")).toBe(raw);
   });
 
-  it("PAR-991: operator cleanup instructions name every supported cache location", () => {
+  it("operator cleanup instructions name every supported cache location", () => {
     const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8");
     const guidance = readme.split("Older `resolved.json` files may contain")[1]?.split("When `get_docs` resolves")[0];
     expect(guidance).toBeDefined();
@@ -314,8 +314,8 @@ describe("resolved store (<cacheRoot>/resolved.json)", () => {
     expect(e.probeQueries).toBeUndefined();
   });
 
-  it("caps and single-lines the description, and caps the number of urls at the resolver bound (K1)", () => {
-    // A11/PAR-724: MAX_URLS_PER_ENTRY grew to reserve room for version-tag README candidates too.
+  it("caps and single-lines the description, and caps the number of urls at the resolver bound", () => {
+    // MAX_URLS_PER_ENTRY reserves room for version-tag README candidates too.
     expect(MAX_URLS_PER_ENTRY).toBe(MAX_LLMS_CANDIDATES + MAX_README_CANDIDATES + MAX_VERSIONED_README_CANDIDATES);
     const e = toResolvedEntry({
       name: "hono",
@@ -328,21 +328,21 @@ describe("resolved store (<cacheRoot>/resolved.json)", () => {
     expect(e?.description?.length).toBeLessThanOrEqual(200);
   });
 
-  it("round-trips an entry with the full MAX_URLS_PER_ENTRY candidate list intact (K1)", () => {
+  it("round-trips an entry with the full MAX_URLS_PER_ENTRY candidate list intact", () => {
     const urls = Array.from({ length: MAX_URLS_PER_ENTRY }, (_, i) => `https://hono.dev/c${i}/llms.txt`);
     saveResolvedEntry({ ...hono, urls });
     expect(readResolvedEntries()[0].urls).toEqual(urls);
     expect(urls).toHaveLength(MAX_URLS_PER_ENTRY);
   });
 
-  it("S2: rejects a record whose name is not already trimmed and lower-cased (a planted `React` cannot shadow `react`)", () => {
+  it("rejects a record whose name is not already trimmed and lower-cased (a planted `React` cannot shadow `react`)", () => {
     for (const name of ["React", "NextJS", " hono", "hono ", "Next.js", "HTTPX"]) {
       expect(toResolvedEntry({ name, urls: hono.urls, resolved: hono.resolved }), name).toBeUndefined();
     }
     expect(toResolvedEntry({ name: "next.js", urls: hono.urls, resolved: hono.resolved })?.name).toBe("next.js");
   });
 
-  it("K2: does not overwrite a resolved.json of another schema version; the save is refused with a note", () => {
+  it("does not overwrite a resolved.json of another schema version; the save is refused with a note", () => {
     const foreign = JSON.stringify({ schemaVersion: RESOLVED_SCHEMA_VERSION + 1, entries: [{ future: true }] });
     writeFileSync(join(dir, "resolved.json"), foreign, "utf8");
     const notes: string[] = [];
@@ -355,7 +355,7 @@ describe("resolved store (<cacheRoot>/resolved.json)", () => {
     expect(readResolvedEntries()).toEqual([hono]);
   });
 
-  it("L1: cleanDescription strips bidi and zero-width characters as well as control characters", () => {
+  it("cleanDescription strips bidi and zero-width characters as well as control characters", () => {
     expect(cleanDescription("\u202Eevil\u200B text\u2066\u2069\u200F\u200D ok\u0007")).toBe("evil text ok");
     expect(cleanDescription("\u200B\u200B")).toBeUndefined();
   });
@@ -366,7 +366,7 @@ describe("resolved store (<cacheRoot>/resolved.json)", () => {
   });
 });
 
-describe("PAR-859 — resolved.json is symlink-safe on both read and the write-side merge", () => {
+describe("resolved.json is symlink-safe on both read and the write-side merge", () => {
   it("readResolvedEntries refuses a symlink planted at resolved.json's own path — reads back empty, not through the link (mutation target: readResolvedEntries's isRegularFile guard)", () => {
     saveResolvedEntry(hono);
     expect(readResolvedEntries()).toHaveLength(1); // the real file round-trips first
@@ -384,10 +384,10 @@ describe("PAR-859 — resolved.json is symlink-safe on both read and the write-s
   });
 
   /**
-   * PAR-859 — the exposure `readResolvedEntries`'s own guard actually closes is worse than
+   * The exposure `readResolvedEntries`'s own guard actually closes is worse than
    * "served and discarded": `saveResolvedEntry` calls `readResolvedEntries()` internally to merge
-   * a new entry into the existing list before writing back. Before this guard, a symlink planted
-   * at `resolved.json` pointing at a file holding one attacker-authored entry had that entry
+   * a new entry into the existing list before writing back. Without this guard, a symlink planted
+   * at `resolved.json` pointing at a file holding one attacker-authored entry would have that entry
    * READ, MERGED, and PERSISTED into the real file on the very next save — proved here by saving
    * a DIFFERENT, legitimate library and then reading the REAL bytes that landed on disk (through
    * the symlink's own target, which `saveResolvedEntry`'s rename replaces with a real file) and
@@ -420,8 +420,7 @@ describe("PAR-859 — resolved.json is symlink-safe on both read and the write-s
   });
 
   /**
-   * code-reviewer (Phase 1b review round, BLOCKING) PROVED with an executed probe that the two
-   * tests above are not the whole story: `isRegularFile`/`lstat` only inspects the LEAF
+   * The two tests above are not the whole story: `isRegularFile`/`lstat` only inspects the LEAF
    * (`resolved.json` itself). With `VIBECTX_CACHE_DIR` pointed at a symlink whose TARGET holds a
    * genuinely real, valid `resolved.json`, the leaf check never sees a symlink at all — `lstat` on
    * the full joined path resolves the ROOT (an intermediate component) for ordinary directory
@@ -454,7 +453,7 @@ describe("PAR-859 — resolved.json is symlink-safe on both read and the write-s
   });
 });
 
-describe("K2 (PAR-656) — resolved.json upgrade policy aligned with the project store", () => {
+describe("resolved.json upgrade policy aligned with the project store", () => {
   it("a LOWER schemaVersion is replaced on save without a note; a HIGHER one stays protected", () => {
     writeFileSync(join(dir, "resolved.json"), JSON.stringify({ schemaVersion: 0, entries: [] }), "utf8");
     const notes: string[] = [];

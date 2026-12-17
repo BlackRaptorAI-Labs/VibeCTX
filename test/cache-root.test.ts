@@ -4,10 +4,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 /**
- * PAR-652 item 5 — the cache location's rebrand: `~/.docs-cache-mcp` → `~/.vibectx`,
- * `DOCS_CACHE_DIR` → `VIBECTX_CACHE_DIR` (D-45: the old env name retired at 0.3.0).
+ * The cache location's rebrand: `~/.docs-cache-mcp` → `~/.vibectx`,
+ * `DOCS_CACHE_DIR` → `VIBECTX_CACHE_DIR` (the old env name retired at 0.3.0).
  *
- * `renameSync` and (PAR-859/PAR-805 gate decision) `chmodSync` are the only things mocked, and
+ * `renameSync` and `chmodSync` are the only things mocked, and
  * only so "the rename fails" / "the chmod fails" cases can be exercised without a second
  * filesystem: every other fs call in this file is the real one. `renameImpl`/`chmodImpl` are
  * what `node:fs.renameSync`/`chmodSync` do for the duration of one test.
@@ -32,7 +32,7 @@ let saved: Record<string, string | undefined>;
 beforeEach(() => {
   // A configured root is now canonical by contract. macOS exposes its temp directory through
   // `/var` → `/private/var`, so keep fixtures canonical too rather than making host spelling an
-  // accidental part of D-45's precedence assertions.
+  // accidental part of the env precedence assertions.
   home = realpathSync(mkdtempSync(join(tmpdir(), "vibectx-home-")));
   saved = {
     HOME: process.env.HOME,
@@ -69,7 +69,7 @@ function seedLegacy(): string {
   return marker;
 }
 
-describe("D-45 env selection: current override or default", () => {
+describe("env selection: current override or default", () => {
   it("VIBECTX_CACHE_DIR selects the root even when the retired variable is set", () => {
     process.env.VIBECTX_CACHE_DIR = join(home, "new");
     process.env.DOCS_CACHE_DIR = join(home, "old");
@@ -94,10 +94,10 @@ describe("D-45 env selection: current override or default", () => {
   });
 });
 
-/** AUDIT-20260920-03 — an ancestor symlink is allowed in a configured cache path: its target is
+/** An ancestor symlink is allowed in a configured cache path: its target is
  * the configured root. The first resolution is pinned, so changing that ancestor later cannot
- * redirect a later cache write. This preserves D-84: no ownership or mode refusal is involved. */
-describe("configured cache-root canonical pinning (AUDIT-20260920-03)", () => {
+ * redirect a later cache write. No ownership or mode refusal is involved. */
+describe("configured cache-root canonical pinning", () => {
   it("pins the canonical root before an ancestor-symlink swap, so a later write never reaches the swapped-in target", () => {
     const firstTarget = join(home, "first-target");
     const swappedTarget = join(home, "swapped-target");
@@ -135,7 +135,7 @@ describe("configured cache-root canonical pinning (AUDIT-20260920-03)", () => {
   });
 });
 
-describe("D-45 retired environment variable", () => {
+describe("retired environment variable", () => {
   it("does not select the old root or emit a stale deprecation note", () => {
     process.env.DOCS_CACHE_DIR = join(home, "old");
     const notes: string[] = [];
@@ -156,7 +156,7 @@ describe("D-45 retired environment variable", () => {
   });
 });
 
-describe("D-45 one-time migration of ~/.docs-cache-mcp", () => {
+describe("one-time migration of ~/.docs-cache-mcp", () => {
   it("renames the old directory once and keeps its contents", () => {
     const marker = seedLegacy();
     const notes: string[] = [];
@@ -214,21 +214,21 @@ describe("D-45 one-time migration of ~/.docs-cache-mcp", () => {
 });
 
 /**
- * D-46 — the legacy path must be PROVEN a real directory before it is
+ * The legacy path must be PROVEN a real directory before it is
  * renamed.
  *
- * `existsSync` follows symlinks, so at HEAD a symlinked `~/.docs-cache-mcp` passed rule 2 and
- * rule 3 renamed THE LINK: `~/.vibectx` became a symlink aiming wherever the link aimed, and
- * from then on every cached document — and every eviction — landed in the user's own
- * directory. `renameSync` operates on the link itself, which is exactly why nothing about the
- * target being someone's `Documents` folder stopped it.
+ * `existsSync` follows symlinks, so without this check a symlinked `~/.docs-cache-mcp` would
+ * pass rule 2 and rule 3 would rename THE LINK: `~/.vibectx` would become a symlink aiming
+ * wherever the link aimed, and from then on every cached document — and every eviction — would
+ * land in the user's own directory. `renameSync` operates on the link itself, which is exactly
+ * why nothing about the target being someone's `Documents` folder would stop it.
  *
  * The refusal degrades the same way a failed rename does (rule 4): keep using the legacy path
  * for this run and say so once. RESIDUAL, stated because it is real: writes during that run
  * still resolve through the link. What is closed here is the PERMANENT capture — `~/.vibectx`
- * is not made a link — and deletion, which the D-46 root guard in cache-evict.ts refuses.
+ * is not made a link — and deletion, which the root guard in cache-evict.ts refuses.
  */
-describe("D-46: a symlinked legacy cache directory is refused, not renamed", () => {
+describe("a symlinked legacy cache directory is refused, not renamed", () => {
   let target: string;
   let victim: string;
   beforeEach(() => {
@@ -289,15 +289,15 @@ describe("D-46: a symlinked legacy cache directory is refused, not renamed", () 
 });
 
 /**
- * PAR-652b (security-gate note, info) — rule 1 was silent about what it left behind.
+ * Rule 1 must not be silent about what it leaves behind.
  *
  * `~/.vibectx` existing wins outright, and rightly so: a user with both directories has
  * already moved on, and overwriting the newer cache with the older one is the worst outcome
  * available here. But an EMPTY `~/.vibectx` — created by a `mkdir`, a dotfile manager, a
- * half-finished earlier run — took the same path and said nothing, so a full legacy cache sat
- * there stranded while the tool re-downloaded every document the user already had.
+ * half-finished earlier run — takes the same path, and saying nothing would leave a full legacy
+ * cache stranded while the tool re-downloads every document the user already has.
  *
- * The fix is a note, not a move: rule 1 does not change, the user is simply told where the
+ * The answer is a note, not a move: rule 1 does not change, the user is simply told where the
  * old cache is and what to do with it.
  */
 describe("an empty ~/.vibectx no longer strands a legacy cache silently", () => {
@@ -349,8 +349,7 @@ describe("an empty ~/.vibectx no longer strands a legacy cache silently", () => 
 });
 
 /**
- * Gate decision (Tom, PAR-805/PAR-859, 2026-09-18, amending D-84) — recorded verbatim in
- * `docs/decisions.md`: a pre-existing DEFAULT root (`~/.vibectx`, reached only when
+ * Gate decision (Tom, 2026-09-18): a pre-existing DEFAULT root (`~/.vibectx`, reached only when
  * `VIBECTX_CACHE_DIR` is unset) found looser than
  * `0700` is `chmod`'d to `0700` on the next call, with one stderr line saying what was done. An
  * env-CONFIGURED root keeps the original, warn-only behaviour unchanged — that case is already
@@ -359,7 +358,7 @@ describe("an empty ~/.vibectx no longer strands a legacy cache silently", () => 
  * this file's own `beforeEach` deletes both env vars, so every test below is exercising the
  * DEFAULT-root branch specifically.
  */
-describe("Gate decision (Tom, PAR-805/PAR-859, 2026-09-18) — the DEFAULT cache root is auto-tightened when found looser than 0700", () => {
+describe("Gate decision (Tom, 2026-09-18) — the DEFAULT cache root is auto-tightened when found looser than 0700", () => {
   it("a retired DOCS_CACHE_DIR setting does not suppress default-root tightening", () => {
     process.env.DOCS_CACHE_DIR = join(home, "old");
     mkdirSync(current(), { recursive: true });
@@ -442,7 +441,7 @@ describe("Gate decision (Tom, PAR-805/PAR-859, 2026-09-18) — the DEFAULT cache
   });
 
   /**
-   * security-architect (Phase 1b review round, optional hardening) — the TOCTOU-narrowing
+   * The TOCTOU-narrowing
    * ownership guard: `chmodSync` is only attempted when the directory `ensureCacheRoot` just
    * `lstat`'d is owned by THIS process. `process.getuid` is mocked here, not `lstatSync` — the
    * real directory this test creates is genuinely owned by whatever user runs the suite, so

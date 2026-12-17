@@ -8,16 +8,17 @@ import { checkForUpdate } from "../src/update-check.js";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 
-describe("PAR-1050: one repository address", () => {
-  it("PAR-1050: tracked files reject the old repository address outside the constant and historical logs", () => {
+describe("one repository address", () => {
+  it("tracked files reject the old repository address outside the constant and historical logs", () => {
     const files = execFileSync("git", ["ls-files", "-z"], { cwd: ROOT, encoding: "utf8" }).split("\0").filter(Boolean);
     expect(files.length).toBeGreaterThan(100);
     expect(files).toContain("package.json");
     expect(files).toContain("src/update-check.ts");
-    const historical = new Set(["docs/decisions.md", "CHANGELOG.md"]);
+    const historical = new Set(["CHANGELOG.md"]);
     // Assemble the rejected value so this guard does not plant its own forbidden address.
     const oldAddress = ["BlackRaptorAI", "VibeCTX"].join("/");
-    const offenders = files.filter((file) => {
+    // Private files under internal/ are checked by internal/test/private-record-guards.test.ts.
+    const offenders = files.filter((file) => !file.startsWith("internal/")).filter((file) => {
       if (historical.has(file)) return false;
       const content = readFileSync(join(ROOT, file)).toString();
       const checked = file === "src/repository.js"
@@ -27,7 +28,7 @@ describe("PAR-1050: one repository address", () => {
     expect(offenders, "all live repository addresses must use the Labs organization").toEqual([]);
   });
 
-  it("PAR-1050: the update check calls the Labs releases API and links its release", async () => {
+  it("the update check calls the Labs releases API and links its release", async () => {
     const request = vi.fn(async (_url: string, _init: RequestInit) => new Response(JSON.stringify({ tag_name: "v0.3.0" })));
     const notes: string[] = [];
     await checkForUpdate({ enabled: true, currentVersion: "0.2.0", request, notify: (line) => notes.push(line) });
@@ -36,7 +37,7 @@ describe("PAR-1050: one repository address", () => {
     expect(notes).toEqual(["update available: v0.2.0 → v0.3.0 — https://github.com/BlackRaptorAI-Labs/VibeCTX/releases/tag/v0.3.0\n"]);
   });
 
-  it("PAR-1050: explicit metadata maintenance derives static links from the one slug and preserves attribution", () => {
+  it("explicit metadata maintenance derives static links from the one slug and preserves attribution", () => {
     const dir = mkdtempSync(join(tmpdir(), "vibectx-address-"));
     try {
       mkdirSync(join(dir, "src"));
@@ -62,7 +63,7 @@ describe("PAR-1050: one repository address", () => {
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 
-  it("PAR-1050: the actual metrics script requests the shared repository with its derived User-Agent", () => {
+  it("the actual metrics script requests the shared repository with its derived User-Agent", () => {
     const dir = mkdtempSync(join(tmpdir(), "vibectx-metrics-address-"));
     try {
       const capture = join(dir, "request.json");
@@ -84,7 +85,7 @@ globalThis.fetch = async (url, init) => {
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 
-  it("PAR-1050: the default repository check rejects drift without writing any file", () => {
+  it("the default repository check rejects drift without writing any file", () => {
     const dir = mkdtempSync(join(tmpdir(), "vibectx-address-check-"));
     try {
       mkdirSync(join(dir, "src"));

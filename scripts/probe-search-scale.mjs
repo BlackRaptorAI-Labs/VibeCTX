@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 /**
- * D-37/D-43 — the SECOND row of the README's scale table, measured rather than remembered.
+ * The SECOND row of the README's scale table, measured rather than remembered.
  *
  *   npm run build && node scripts/probe-search-scale.mjs
  *
  * `test/search-perf.test.ts` prints the first row (5.63 MB in 12 documents) on every run,
- * because that is the shape D-37 sets its 300 ms budget over. The second row is the shape a
+ * because that is the shape the 300 ms search budget is set over. The second row is the shape a
  * reader wants when they ask what happens at thirty full `llms-full.txt` documents, and it is
  * too slow and too large to run inside the suite — so it lives here, as a script, and the
  * README cites the script rather than a number nobody can reproduce.

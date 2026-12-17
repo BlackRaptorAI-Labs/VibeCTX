@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { expect, it } from "vitest";
 
-// Dependabot alerts #4 and #6 on 9e28dcb (plan D26, decided 2026-10-06), both runtime and shipped
+// Two Dependabot advisories (decided 2026-10-06), both on runtime dependencies shipped
 // in the npm tarball through bundleDependencies:
 // - @modelcontextprotocol/sdk < 1.31.0: GHSA-6qxp-vccf-f47h (high).
 // - proxy-addr < 2.0.8: GHSA-jqcg-44mw-7w3h (critical), through sdk -> express -> proxy-addr.
@@ -19,14 +19,14 @@ const installed = (name: string) => Object.entries(lock.packages)
   .filter(([path]) => path === `node_modules/${name}` || path.endsWith(`/node_modules/${name}`))
   .map(([path, entry]) => ({ path, version: entry.version ?? "" }));
 
-it("D26: the locked @modelcontextprotocol/sdk is at least 1.31.0 (GHSA-6qxp-vccf-f47h)", () => {
+it("the locked @modelcontextprotocol/sdk is at least 1.31.0 (GHSA-6qxp-vccf-f47h)", () => {
   const copies = installed("@modelcontextprotocol/sdk");
   expect(copies.length, "the SDK is in the lockfile").toBeGreaterThan(0);
   expect(copies.filter(({ version }) => !atLeast(version, "1.31.0"))).toEqual([]);
-  expect(pkg.dependencies?.["@modelcontextprotocol/sdk"]).toBe("1.31.0");
+  expect(pkg.dependencies?.["@modelcontextprotocol/sdk"]).toBe("1.32.1");
 });
 
-it("D26: every locked proxy-addr is at least 2.0.8, and package.json overrides it (GHSA-jqcg-44mw-7w3h)", () => {
+it("every locked proxy-addr is at least 2.0.8, and package.json overrides it (GHSA-jqcg-44mw-7w3h)", () => {
   const copies = installed("proxy-addr");
   expect(copies.length, "proxy-addr is in the lockfile").toBeGreaterThan(0);
   expect(copies.filter(({ version }) => !atLeast(version, "2.0.8"))).toEqual([]);

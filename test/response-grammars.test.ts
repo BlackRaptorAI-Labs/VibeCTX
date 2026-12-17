@@ -6,13 +6,12 @@ import { getDocs, getDocsToolText } from "../src/get-docs.js";
 import { readFileSync } from "node:fs";
 
 /**
- * PAR-858 (Group B) — the `get_docs` MCP response contract, documented in one place (README's
- * "get_docs" section) and pinned here so code and docs cannot drift apart silently, the same
- * lesson PAR-856's own README-consistency test applies to a different claim.
+ * The `get_docs` MCP response contract, documented in one place (README's
+ * "get_docs" section) and pinned here so code and docs cannot drift apart silently.
  *
- * D-87 (PAR-848/849) settled this as "make the claim true": every response that reaches a real
+ * The contract is "make the claim true": every response that reaches a real
  * document opens with a genuine `Source: <url> …` stamp (`sourceStampLine`/`fitStampLine`,
- * `retrieval.ts`), and — PAR-849's specific resolution — a response with NO document to point
+ * `retrieval.ts`), and a response with NO document to point
  * at still gets a Source-SHAPED line (`Source: none · nothing cached · …`) rather than omitting
  * the stamp. Exactly four response "grammars" exist, distinguished by what the text OPENS WITH
  * — a client (or a person) can tell them apart from the first line alone, without parsing the
@@ -23,10 +22,10 @@ import { readFileSync } from "node:fs";
  *                            `budgetRefusalText`) — deliberately NEVER a `Source:` line: naming
  *                            no document is the point (README's own "get_docs" section).
  *   3. No document at all  — opens with `Source: none · nothing cached · ` (curated|resolved) —
- *                            PAR-849's Source-SHAPED line for the no-document case.
+ *                            the Source-SHAPED line for the no-document case.
  *   4. A document was read — opens with `Source: ` followed by a real URL, whether the topic
  *                            matched (content follows) or not (`noMatchNote` follows on the next
- *                            line) — the same opening either way, since D-87 the URL is reached.
+ *                            line) — the same opening either way, since the URL was reached.
  */
 
 let dir: string;
@@ -40,7 +39,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe("get_docs response contract: four grammars, each with a documented opening marker (D-87)", () => {
+describe("get_docs response contract: four grammars, each with a documented opening marker", () => {
   it("1. unknown library — opens with `Unknown library \"`", async () => {
     const registry = { entries: new Map([["react", { name: "react", urls: ["https://react.dev/llms.txt"] }]]) };
     // `--offline` is the path that reaches `unknownLibraryMessage` directly; the online path
@@ -86,10 +85,10 @@ describe("get_docs response contract: four grammars, each with a documented open
     expect(out).toContain('No sections in fastify docs match "zzz-unmatched-topic"');
   });
 
-  it("README consolidates all four opening markers in one place (D-87) — fails if the doc and the code drift apart", () => {
+  it("README consolidates all four opening markers in one place — fails if the doc and the code drift apart", () => {
     const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8");
-    const section = readme.match(/\*\*Response grammars, in one place \(D-87[\s\S]*?(?=\n\n\*\*|\n## )/);
-    expect(section, "README must have a 'Response grammars, in one place (D-87 …)' section").not.toBeNull();
+    const section = readme.match(/\*\*Response grammars, in one place\.\*\*[\s\S]*?(?=\n\n\*\*|\n## )/);
+    expect(section, "README must have a 'Response grammars, in one place.' section").not.toBeNull();
     for (const marker of ['Unknown library "', "maxTokens is too small to state ", "Source: none · nothing cached · ", "Source: <url>"]) {
       expect(section![0], `the consolidated section must document the "${marker}" opening marker`).toContain(marker);
     }

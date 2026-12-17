@@ -4,11 +4,11 @@ import { normalisePyPiName, npmNameError, pypiNameError, VERSION_SHAPE } from ".
 import { cleanText, clipText, stripBom } from "./text.js";
 
 // Re-exported so existing importers (test/project-deps.test.ts among them) keep pinning the
-// live implementation, now defined in text.ts (A8 / PAR-721, Move 3).
+// live implementation, now defined in text.ts.
 export { cleanText };
 
 /**
- * Dependency discovery for `vibectx warm` (PAR-656): read a project directory's
+ * Dependency discovery for `vibectx warm`: read a project directory's
  * manifests and return the package names it depends on, per ecosystem. Pure parsing
  * over local files — no network, no registry, no cache. The parsers are exported
  * one by one so each format is unit-tested on its own.
@@ -24,7 +24,7 @@ export { cleanText };
  *                            `[tool.poetry.dependencies]`, `[tool.poetry.dev-dependencies]`,
  *                            `[tool.poetry.group.<g>.dependencies]` (`python` excluded; an
  *                            inline table with `path`, `git` or `url` is a local / VCS source
- *                            and is skipped, like package.json `file:` — R2).
+ *                            and is skipped, like package.json `file:`).
  *   3. `requirements*.txt` — `requirements.txt` first, then the others sorted; versions,
  *                            extras, markers, comments and `\` continuations stripped; `-r` /
  *                            `--requirement` includes followed ONE level, relative to the
@@ -38,7 +38,7 @@ export { cleanText };
  *                            are reported, not read.
  *
  * Trust boundary. A manifest is a file anyone with write access to the repo can edit, so:
- *   - Symlinks are refused (decision D-09, 2026-09-06). Containment is checked
+ *   - Symlinks are refused. Containment is checked
  *     first: every manifest and every `-r` target's REAL path must lie under the project
  *     root's real path, so the project directory itself may live behind a symlink but
  *     nothing it links OUT to is read — a path that lands outside is reported `is outside
@@ -48,10 +48,10 @@ export { cleanText };
  *     are counted in a note, never echoed.
  *   - Every note, manifest name and `source` passes through `cleanText`, which strips C0 / C1
  *     control characters and bidi / zero-width code points, so a hostile file name cannot
- *     carry a terminal escape into the table (S3).
+ *     carry a terminal escape into the table.
  *   - Manifests over MANIFEST_MAX_BYTES are not read.
  *   - No regular expression here runs over an unbounded character class followed by more
- *     pattern (S1): the TOML header, pnpm key, requirement and include parsers are hand
+ *     pattern: the TOML header, pnpm key, requirement and include parsers are hand
  *     written linear scans; the few remaining regexes are anchored and fixed-width or a
  *     single character class applied with /g.
  *
@@ -76,11 +76,11 @@ export interface ProjectDependency {
   ecosystem: DependencyEcosystem;
   /** Manifest the name came from, relative to the project directory (forward slashes). */
   source: string;
-  /** A11/PAR-724 — the exact version this manifest pins, when it names one UNAMBIGUOUSLY: a
+  /** The exact version this manifest pins, when it names one UNAMBIGUOUSLY: a
    *  bare semver (`"1.2.3"`) or PEP 508 `==` pin (`django==4.2.3`), never a range's lower bound
    *  or any other guess. Absent whenever only a range is declared (`^1.2.3`, `>=1.2.3`) — `warm`
    *  and `get_docs` have no single version to match docs against in that case, and inventing one
-   *  would be exactly the silent substitution D-50 forbids. See `parsePackageJsonVersions` /
+   *  would be exactly the silent version substitution this tool never makes. See `parsePackageJsonVersions` /
    *  `requirementVersion` for the exact rule per manifest format. */
   version?: string;
 }
@@ -180,10 +180,10 @@ export function parsePackageJsonDeps(text: string): string[] {
 }
 
 /** A bare semver with no range operator, no wildcard, no build-metadata-only oddity — the
- *  ONLY shape package-deps.ts treats as an unambiguous pin (A11/PAR-724). */
+ *  ONLY shape package-deps.ts treats as an unambiguous pin. */
 const EXACT_SEMVER = /^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/;
 
-/** A11/PAR-724 — the exact version a package.json dependency spec pins, when it unambiguously
+/** The exact version a package.json dependency spec pins, when it unambiguously
  *  does: a bare semver (`"1.2.3"`, not `"^1.2.3"` / `"~1.2.3"` / `"*"` / `"1.2.x"`). A range is
  *  not a pin — there is no single version to match docs against, so this leaves the name out
  *  of the map rather than guessing (the range's lower bound, say). Aliased (`npm:`) and local
@@ -265,7 +265,7 @@ export function requirementName(spec: string): string | undefined {
 
 /** Internal to this module — the ONE scan `requirementVersion` and
  *  `requirementVersionRejection` (below) both build on, so the two never drift on where the
- *  name/extras/`==`/marker parsing stops (D-48). `undefined`: not a plain `==` pin at all (a
+ *  name/extras/`==`/marker parsing stops. `undefined`: not a plain `==` pin at all (a
  *  range, an unpinned name, not a requirement line). Otherwise the raw candidate version TOKEN,
  *  exactly as captured (BEFORE the `VERSION_SHAPE` shape check) — the caller decides what a
  *  shape failure means. */
@@ -285,7 +285,7 @@ function exactVersionToken(spec: string): string | undefined {
   let v = rest.slice(2).trim();
   const semi = v.indexOf(";"); // an environment marker follows the version, not part of it
   if (semi !== -1) v = v.slice(0, semi).trim();
-  // PAR-824 (item 3) — a `pip-compile`-generated, hash-pinned line (`django==4.2.3 \` continued
+  // A `pip-compile`-generated, hash-pinned line (`django==4.2.3 \` continued
   // onto `    --hash=sha256:…`) is already joined into ONE logical line by the `\` continuation
   // join above, by design — but that leaves `--hash=sha256:…` (and any further `--hash=…`
   // options) trailing the version, separated by whitespace. The version token itself never
@@ -297,18 +297,18 @@ function exactVersionToken(spec: string): string | undefined {
   return v;
 }
 
-/** A11/PAR-724 — the exact version an `==` pin names (`django==4.2.3`), or undefined for
+/** The exact version an `==` pin names (`django==4.2.3`), or undefined for
  *  anything else: a range (`>=`, `~=`, `!=`, …), an unpinned name, a spec with a SECOND
  *  comma-separated constraint after the `==` (`=="4.2.3,!=4.2.5"` is not exact once a second
- *  clause exists), or (PAR-824 item 4) a captured token that fails the
+ *  clause exists), or a captured token that fails the
  *  shared `VERSION_SHAPE` gate. A following environment marker is stripped before capturing
  *  the exact pin; discovery does not evaluate the marker's condition. */
 export function requirementVersion(spec: string): string | undefined {
   const v = exactVersionToken(spec);
   if (v === undefined) return undefined;
-  // PAR-824 (item 4) — this used to be its own ad-hoc regex (`/^[A-Za-z0-9][A-Za-z0-9.+!_-]*$/`),
-  // which both allowed a bare `!` outside PEP 440's epoch syntax (`N!version` — a lone `!`, or
-  // more than one, is not a real epoch marker but this shape let it through) AND had no length
+  // The shared `VERSION_SHAPE` gate, not an ad-hoc regex (`/^[A-Za-z0-9][A-Za-z0-9.+!_-]*$/`),
+  // which would allow a bare `!` outside PEP 440's epoch syntax (`N!version` — a lone `!`, or
+  // more than one, is not a real epoch marker but that shape lets it through) AND has no length
   // cap, unlike the shared `VERSION_SHAPE` gate this file's OWN Poetry parser already tests
   // captured versions against (below). `VERSION_SHAPE` does not accept `!` at all, so a
   // legitimate PEP 440 epoch pin (`pkg==1!2.0`) is excluded from capture HERE rather than being
@@ -318,19 +318,19 @@ export function requirementVersion(spec: string): string | undefined {
   // unparseable range already produces), not a confusing false "invalid" verdict on a name that
   // is, in fact, valid PEP 440. Using the SAME shared gate the Poetry parser already uses also
   // closes the missing-length-cap gap for free — one definition, not a second regex that could
-  // silently drift from it (D-48).
+  // silently drift from it.
   return VERSION_SHAPE.test(v) ? v : undefined;
 }
 
-/** code-reviewer round 2, S4 — companion to `requirementVersion`: the raw, captured version
+/** Companion to `requirementVersion`: the raw, captured version
  *  token when a `==` pin EXISTS but fails `VERSION_SHAPE` (today, only a PEP 440 epoch pin like
- *  `1!2.0` — see that function's own PAR-824 item 4 comment for why it is excluded from
+ *  `1!2.0` — see that function's own comment for why it is excluded from
  *  capture, deliberately, rather than widening the shared shape gate). Undefined whenever
  *  `requirementVersion` itself would return a value, or whenever there is no `==` pin at all —
  *  a caller uses this ONLY to distinguish "no pin" (silence is correct: nothing to check) from
- *  "a pin exists but this parser cannot check it" (silence would be the exact PAR-821 defect
- *  this whole phase closes, reintroduced by PAR-824 item 4 in the same phase: an epoch-pinned
- *  dependency would otherwise get no note at all, instead of an honest "pin not checked"). */
+ *  "a pin exists but this parser cannot check it" (silence would be a silent drop: an
+ *  epoch-pinned dependency would otherwise get no note at all, instead of an honest
+ *  "pin not checked"). */
 export function requirementVersionRejection(spec: string): string | undefined {
   const v = exactVersionToken(spec);
   if (v === undefined || VERSION_SHAPE.test(v)) return undefined;
@@ -354,19 +354,18 @@ function includeTarget(line: string): string | undefined {
 
 /** requirements.txt → names plus the `-r` / `--requirement` includes (paths as written).
  *
- *  `rejectedVersions` (code-reviewer round 2, S4) — name → the raw pin token, for a `==` pin
+ *  `rejectedVersions` — name → the raw pin token, for a `==` pin
  *  that EXISTS but `requirementVersion` could not capture (today: only a PEP 440 epoch pin,
- *  `pkg==1!2.0` — see `requirementVersion`'s own PAR-824 item 4 comment for why that is
+ *  `pkg==1!2.0` — see `requirementVersion`'s own comment for why that is
  *  excluded rather than widening the shared `VERSION_SHAPE` gate). Lets a caller distinguish
  *  "no pin at all" (silence is correct) from "a pin exists but was not checked" (silence would
- *  be the exact PAR-821 defect this phase closes, reintroduced by PAR-824 item 4 in the same
- *  phase) — see `discoverProjectDependencies`'s own use of this field for the disclosed note. */
+ *  be a silent drop of that pin) — see `discoverProjectDependencies`'s own use of this field for the disclosed note. */
 export function parseRequirementsTxt(
   text: string,
 ): { names: string[]; includes: string[]; versions: Map<string, string>; rejectedVersions: Map<string, string> } {
   const names: string[] = [];
   const includes: string[] = [];
-  const versions = new Map<string, string>(); // A11/PAR-724 — first `==` pin per name wins
+  const versions = new Map<string, string>(); // first `==` pin per name wins
   const rejectedVersions = new Map<string, string>();
   const seen = new Set<string>();
   // Join `\` continuations first (anchored on the literal backslash-newline: linear).
@@ -542,7 +541,7 @@ export function parsePyprojectDeps(text: string): string[] {
     else if (table === "project.optional-dependencies" || table === "dependency-groups") tomlStringArray(value).forEach(add);
     else if (isPoetryDependencyTable(table)) {
       if (key.toLowerCase() === "python") continue;
-      if (inlineTableKeys(value).some((k) => POETRY_SOURCE_KEYS.has(k))) continue; // R2: local / VCS source
+      if (inlineTableKeys(value).some((k) => POETRY_SOURCE_KEYS.has(k))) continue; // local / VCS source
       add(key);
     }
   }
@@ -557,16 +556,15 @@ function unquoteTomlString(value: string): string | undefined {
   return undefined;
 }
 
-/** A11/PAR-724 — the exact version pyproject.toml pins per dependency, from the same dependency
+/** The exact version pyproject.toml pins per dependency, from the same dependency
  *  tables `parsePyprojectDeps` reads: PEP 508 `==` pins (via `requirementVersion`) for
  *  `[project].dependencies` / optional-dependencies / dependency-groups, and a plain quoted
  *  string matching `VERSION_SHAPE` for Poetry's own table syntax. `VERSION_SHAPE`
  *  (`package-names.ts`) is both the range check (`django = "4.2.3"`, not `django = "^4.2"` —
  *  none of Poetry's range operators `^ ~ < > = * ,` are in its allowed alphabet) and the
- *  security gate every version/ref is held to before it can reach a URL or a rendered response
- *  (security-architect, A11/PAR-724 round 1, S-2): before this, the ONLY check here was a
- *  range-operator denylist that did not exclude `/`, so a Poetry version string of
- *  `"../../../../evil/repo/HEAD"` passed it and reached `resolvePackage`'s GitHub tag-URL
+ *  security gate every version/ref is held to before it can reach a URL or a rendered response:
+ *  a range-operator denylist alone would not exclude `/`, so a Poetry version string of
+ *  `"../../../../evil/repo/HEAD"` would pass it and reach `resolvePackage`'s GitHub tag-URL
  *  builder as a literal path segment. One shared shape check closes both gaps at once. First
  *  occurrence across all tables wins, matching `parsePyprojectDeps`'s own de-duplication order. */
 export interface PyprojectVersionInfo {
@@ -594,7 +592,7 @@ export function parsePyprojectVersionInfo(text: string): PyprojectVersionInfo {
     else if (table === "project.optional-dependencies" || table === "dependency-groups") tomlStringArray(value).forEach(addPep508);
     else if (isPoetryDependencyTable(table)) {
       if (key.toLowerCase() === "python") continue;
-      if (inlineTableKeys(value).some((k) => POETRY_SOURCE_KEYS.has(k))) continue; // R2: local / VCS source
+      if (inlineTableKeys(value).some((k) => POETRY_SOURCE_KEYS.has(k))) continue; // local / VCS source
       const name = requirementName(key);
       const str = unquoteTomlString(value);
       if (name && str !== undefined && VERSION_SHAPE.test(str) && !out.has(name)) out.set(name, str);
@@ -735,15 +733,14 @@ function toPosix(p: string): string {
 type PathVerdict = "ok" | "symlink" | "outside" | "missing";
 
 /**
- * D-09: may `rel` (relative to `root`) be read? Two independent refusals, containment first
- * (Q-1, PAR-656):
+ * May `rel` (relative to `root`) be read? Two independent refusals, containment first:
  *
  *   1. Where the path REALLY lands decides. `realpathSync` follows every symlink, in the
  *      root prefix and in `rel` alike, and the result must lie under the root's real path
  *      (`rootReal + sep`). Anything else is `outside` — so a manifest or `-r` target that is
  *      lexically inside the project but links out of it is reported as what it is, rather
  *      than as a bare symlink. This is the branch that keeps a hostile repo from reading
- *      /etc or a sibling checkout, and it is the one the Q-1 test pins.
+ *      /etc or a sibling checkout, and it is the one the containment test pins.
  *   2. Only for a path that DOES land inside: every component under the root is `lstat`ed,
  *      and a symlink anywhere is refused as `symlink`. The root itself may be reached
  *      through a symlink — only what is under it is checked.
@@ -751,7 +748,7 @@ type PathVerdict = "ok" | "symlink" | "outside" | "missing";
  * A path that cannot be resolved at all is `symlink` when a component is a dangling link
  * (that is the more specific fact) and `missing` otherwise.
  */
-function checkPath(root: string, rootReal: string, rel: string): PathVerdict {
+export function checkPath(root: string, rootReal: string, rel: string): PathVerdict {
   let real: string | undefined;
   try {
     real = realpathSync(join(root, rel));
@@ -794,7 +791,7 @@ export function discoverProjectDependencies(dir: string): ProjectDiscovery {
     notes.push(text);
   };
 
-  // A11/PAR-724 — `versions` is keyed by whatever `names` itself holds: the raw package.json
+  // `versions` is keyed by whatever `names` itself holds: the raw package.json
   // key for npm, but the PEP 503-FOLDED name for PyPI (both `parseRequirementsTxt` and
   // `parsePyprojectVersions` build their maps from `requirementName`'s own folded output, the
   // same value `names` carries) — so the lookup below always agrees with what `names` holds,
@@ -841,7 +838,7 @@ export function discoverProjectDependencies(dir: string): ProjectDiscovery {
       return undefined;
     }
   };
-  /** Every parser runs through here (N-3), so a throw from any of them is one `could not
+  /** Every parser runs through here, so a throw from any of them is one `could not
    *  parse` note and a skipped manifest — never a failed discovery. */
   const parseWith = <T>(rel: string, text: string, parse: (t: string) => T): T | undefined => {
     try {
@@ -872,7 +869,7 @@ export function discoverProjectDependencies(dir: string): ProjectDiscovery {
     if (names) {
       npmManifest = true;
       record("package.json");
-      // A11/PAR-724: a version-map parse failure (malformed enough to throw, though the name
+      // A version-map parse failure (malformed enough to throw, though the name
       // parse above already succeeded on the same text) degrades to "no versions found" rather
       // than dropping the manifest — the names are the load-bearing result here.
       const versions = text !== undefined ? parseWith("package.json", text, parsePackageJsonVersions) : undefined;
@@ -907,16 +904,15 @@ export function discoverProjectDependencies(dir: string): ProjectDiscovery {
     const text = read(rel, label);
     if (text === undefined) return;
     const parsed = parseWith(rel, text, parseRequirementsTxt);
-    if (parsed === undefined) return; // N-3: a parse failure is a note, not a recorded manifest
+    if (parsed === undefined) return; // a parse failure is a note, not a recorded manifest
     pypiManifest = true;
     record(rel);
     const { names, includes, versions, rejectedVersions } = parsed;
     addAll(names, "pypi", rel, versions);
-    // code-reviewer round 2, S4 — an epoch-pinned dependency (`pkg==1!2.0`) has no `versions`
-    // entry (PAR-824 item 4 excludes it from capture) and would otherwise get NO note at all —
-    // the exact silent-drop behaviour PAR-821 (this same phase) exists to eliminate, reintroduced
-    // for this one shape. Named per dependency, once, the same discipline every other skip in
-    // this function already follows.
+    // An epoch-pinned dependency (`pkg==1!2.0`) has no `versions`
+    // entry (`requirementVersion` excludes it from capture) and would otherwise get NO note at
+    // all — a silent drop for this one shape. Named per dependency, once, the same discipline
+    // every other skip in this function already follows.
     for (const [name, rejected] of rejectedVersions) {
       note(`${rel}: ${name}==${rejected} pin not checked (unsupported version shape); warm proceeds as if unpinned`);
     }

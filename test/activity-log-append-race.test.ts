@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 /**
- * PAR-1030 (final audit H-1) — the append branch must not follow a symlink that appears AFTER
+ * The append branch must not follow a symlink that appears AFTER
  * `readActivityFile` saw a regular file. The planted-link case (link already present when the
  * read runs) is `activity-log.test.ts`; this file covers the gap between that read and the
  * append's own open, which only an `O_NOFOLLOW` open closes.
@@ -17,7 +17,7 @@ let armedPath: string | undefined;
 let victimPath = "";
 let swaps = 0;
 let swapIn: "symlink" | "fifo" = "symlink";
-/** Read side (PAR-1030 audit F-A1030-1): the next read-only open of this path finds a FIFO. A
+/** Read side: the next read-only open of this path finds a FIFO. A
  *  blocking open of a FIFO with no writer never returns, so the hook records that instead of
  *  hanging the run, and the test asserts it never happened. */
 let readArmedPath: string | undefined;
@@ -78,8 +78,8 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-describe.skipIf(process.platform === "win32")("PAR-1030: append open refuses a symlink swapped in after the read", () => {
-  it("PAR-1030: a symlink swapped in between the read and the append is not chmod'd or appended through", () => {
+describe.skipIf(process.platform === "win32")("append open refuses a symlink swapped in after the read", () => {
+  it("a symlink swapped in between the read and the append is not chmod'd or appended through", () => {
     const entry = { tool: "search", query: "hooks", outcome: "matched" } as const;
     recordActivity(entry, { now: () => new Date("2026-09-27T18:00:00.000Z") }); // a real, regular log exists
     victimPath = join(dir, "victim.txt");
@@ -99,7 +99,7 @@ describe.skipIf(process.platform === "win32")("PAR-1030: append open refuses a s
     expect(lstatSync(activityLogPath()).isSymbolicLink()).toBe(true); // the swap really happened
   });
 
-  it("PAR-1030: a FIFO swapped in between the read and the append is refused without hanging", () => {
+  it("a FIFO swapped in between the read and the append is refused without hanging", () => {
     const entry = { tool: "search", query: "hooks", outcome: "matched" } as const;
     recordActivity(entry, { now: () => new Date("2026-09-27T18:00:00.000Z") }); // a real, regular log exists
     const warnings: string[] = [];
@@ -122,7 +122,7 @@ describe.skipIf(process.platform === "win32")("PAR-1030: append open refuses a s
  * Skipped on Windows itself, where creating a symlink needs extra privileges; on POSIX they run
  * the fallback's exact code.
  */
-describe.skipIf(process.platform === "win32")("PAR-1030: no-O_NOFOLLOW fallback (the Windows path, forced)", () => {
+describe.skipIf(process.platform === "win32")("no-O_NOFOLLOW fallback (the Windows path, forced)", () => {
   function plantVictim(): Buffer {
     victimPath = join(dir, "victim.txt");
     writeFileSync(victimPath, "SYNTH-MARKER-123 not a log\n", "utf8");
@@ -130,7 +130,7 @@ describe.skipIf(process.platform === "win32")("PAR-1030: no-O_NOFOLLOW fallback 
     return readFileSync(victimPath);
   }
 
-  it("PAR-1030 fallback: appends to a regular file and sets the owner-only mode on it", () => {
+  it("fallback: appends to a regular file and sets the owner-only mode on it", () => {
     const target = join(dir, "log.ndjson");
     writeFileSync(target, "one\n", "utf8");
     chmodSync(target, 0o644);
@@ -139,7 +139,7 @@ describe.skipIf(process.platform === "win32")("PAR-1030: no-O_NOFOLLOW fallback 
     expect(statSync(target).mode & 0o777).toBe(0o600);
   });
 
-  it("PAR-1030 fallback: a symlink already at the path is refused before the open", () => {
+  it("fallback: a symlink already at the path is refused before the open", () => {
     const before = plantVictim();
     const target = join(dir, "log.ndjson");
     symlinkSync(victimPath, target);
@@ -148,7 +148,7 @@ describe.skipIf(process.platform === "win32")("PAR-1030: no-O_NOFOLLOW fallback 
     expect(readFileSync(victimPath).equals(before)).toBe(true);
   });
 
-  it("PAR-1030 fallback: a symlink swapped in between the lstat and the open is refused before any chmod or write", () => {
+  it("fallback: a symlink swapped in between the lstat and the open is refused before any chmod or write", () => {
     const before = plantVictim();
     const target = join(dir, "log.ndjson");
     writeFileSync(target, "one\n", "utf8");
@@ -160,10 +160,10 @@ describe.skipIf(process.platform === "win32")("PAR-1030: no-O_NOFOLLOW fallback 
   });
 });
 
-describe.skipIf(process.platform === "win32")("PAR-1030 audit (F-A1030-1, F-A1030-2): FIFOs on the read side and with a reader", () => {
+describe.skipIf(process.platform === "win32")("FIFOs on the read side and with a reader", () => {
   const entry = { tool: "search", query: "hooks", outcome: "matched" } as const;
 
-  it("PAR-1030: a FIFO swapped in before the log is read is opened without blocking and refused", () => {
+  it("a FIFO swapped in before the log is read is opened without blocking and refused", () => {
     recordActivity(entry, { now: () => new Date("2026-09-27T18:00:00.000Z") }); // a real, regular log
     readArmedPath = activityLogPath();
     const { readActivityLog } = activityLogModule;
@@ -173,7 +173,7 @@ describe.skipIf(process.platform === "win32")("PAR-1030 audit (F-A1030-1, F-A103
     expect(report.entries).toEqual([]);
   });
 
-  it("PAR-1030: a FIFO swapped in before the oversized-file schema probe is opened without blocking", () => {
+  it("a FIFO swapped in before the oversized-file schema probe is opened without blocking", () => {
     writeFileSync(activityLogPath(), `${"x".repeat(8 * 1024 * 1024 + 10)}\n`, { mode: 0o600 });
     readArmedPath = activityLogPath();
     activityLogModule.readActivityLog();
@@ -181,7 +181,7 @@ describe.skipIf(process.platform === "win32")("PAR-1030 audit (F-A1030-1, F-A103
     expect(readWouldBlock).toBe(false);
   });
 
-  it("PAR-1030: a FIFO that has a reader opens for append but is refused by the descriptor check; nothing is written", async () => {
+  it("a FIFO that has a reader opens for append but is refused by the descriptor check; nothing is written", async () => {
     const { execFileSync } = await import("node:child_process");
     const { openSync, closeSync, readSync, constants } = await import("node:fs");
     const fifo = join(dir, "log.fifo");
@@ -202,7 +202,7 @@ describe.skipIf(process.platform === "win32")("PAR-1030 audit (F-A1030-1, F-A103
     }
   });
 
-  it("PAR-1039: past the read window, an archive's link record is read without blocking on a swapped-in FIFO", () => {
+  it("past the read window, an archive's link record is read without blocking on a swapped-in FIFO", () => {
     const at = (i: number) => new Date(Date.UTC(2026, 0, 1) + i * 1000).toISOString();
     const rec = (i: number) => JSON.stringify({ schemaVersion: 2, tool: "search", query: `q${i}`, outcome: "matched", timestamp: at(i) });
     const link = (seq: number) => JSON.stringify({ schemaVersion: 2, type: "rotation", previous: `activity-${String(seq).padStart(6, "0")}.json`, previousSeq: seq, rotatedAt: at(9000) });

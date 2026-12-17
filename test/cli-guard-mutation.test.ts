@@ -5,20 +5,20 @@ import { join } from "node:path";
 import type { CliIo } from "../src/cli.js";
 
 /**
- * A5 (PAR-718) — mutation coverage for the defensive try/catch `runResolveCli` and
- * `runSearchCli` (`src/cli.ts`) gained in this item, mirroring the pattern their siblings
- * `runDoctorCli`/`runWarmCli` already had.
+ * Mutation coverage for the defensive try/catch in `runResolveCli` and
+ * `runSearchCli` (`src/cli.ts`), mirroring the pattern their siblings
+ * `runDoctorCli`/`runWarmCli` use.
  *
- * Neither guard is reachable by the real read-only-cache-directory scenario this item
- * actually fixes: `resolve.ts`'s own two new guards, and `search-index.ts`'s pre-existing
+ * Neither guard is reachable by the real read-only-cache-directory scenario:
+ * `resolve.ts`'s own two guards, and `search-index.ts`'s
  * one, both catch that failure BEFORE it would ever reach these CLI-level catches — see the
- * A5 tests in `test/resolve.test.ts`, `test/cli.test.ts` and `test/index-stdio.test.ts`, all
- * of which measure exit 0 or 1, never 2, for that real scenario (test-auditor, A5 round 1:
- * neither guard has a test that would fail if it were deleted).
+ * read-only-cache tests in `test/resolve.test.ts`, `test/cli.test.ts` and
+ * `test/index-stdio.test.ts`, all of which measure exit 0 or 1, never 2, for that real
+ * scenario, so none of them would fail if either CLI-level guard were deleted.
  *
  * So this file proves something narrower and still real: the CLI-level catch is itself
  * correct MECHANISM — for whatever OTHER error class might one day reach it — by making the
- * collaborator throw directly (mocking the LEAF module `resolveToolText`/`runSearch` comes
+ * collaborator throw directly (mocking the LEAF module `resolveToolText`/search delivery comes
  * from, `resolve.js`/`search.js`, the same technique `test/search-retrieval-version.test.ts`
  * uses), rather than trying to fabricate a different real disk failure that also happens to
  * evade both existing lower-level guards.
@@ -64,7 +64,7 @@ function io(): CliIo & { out: string[]; err: string[] } {
   return { out, err, stdout: (s) => out.push(s), stderr: (s) => err.push(s) };
 }
 
-describe("runResolveCli / runSearchCli — the defensive catch itself (A5, PAR-718)", () => {
+describe("runResolveCli / runSearchCli — the defensive catch itself", () => {
   it("runResolveCli: any throw from resolveToolText exits 2, one stderr line, no stack trace", async () => {
     vi.resetModules();
     vi.doMock("../src/resolve.js", async (importOriginal) => {
@@ -76,23 +76,25 @@ describe("runResolveCli / runSearchCli — the defensive catch itself (A5, PAR-7
     const code = await dispatchCli(["node", "dist/index.js", "resolve", "whatever"], a);
     expect(code).toBe(2);
     expect(a.err).toEqual([
-      "Network access disclosure: this command may download public docs from configured and package-provided documentation sites (including GitHub). Resolving an unknown package or warming a project sends requested package and dependency names and pinned versions to npm/PyPI registries; those names may be private. Results are cached locally. Run vibectx consent reset to change this answer.\n",
+      "Network access disclosure: this command may download public docs from configured and package-provided documentation sites (including GitHub). Resolving an unknown package or warming a project sends requested package and dependency names and pinned versions to npm/PyPI registries; those names may be private. Results are cached locally. No answer is saved; run vibectx consent allow or vibectx consent deny to record one.\n",
       "simulated: unexpected failure\n",
     ]);
     expect(a.err.join("")).not.toMatch(/\n\s+at\s/); // a Node stack trace's own line shape
     expect(a.out).toEqual([]);
   });
 
-  it("runSearchCli: any throw from runSearch exits 2, one stderr line, no stack trace", async () => {
+  it.each(["text", "json"] as const)("runSearchCli: a throw on the %s delivery path exits 2, one stderr line, no stack trace", async (format) => {
     vi.resetModules();
+    const fail = vi.fn(() => { throw new Error("simulated: unexpected failure"); });
     vi.doMock("../src/search.js", async (importOriginal) => {
       const actual = await importOriginal<typeof import("../src/search.js")>();
-      return { ...actual, runSearch: () => { throw new Error("simulated: unexpected failure"); } };
+      return { ...actual, [format === "json" ? "runSearch" : "searchForDelivery"]: fail };
     });
     const { dispatchCli } = await import("../src/cli.js");
     const a = io();
-    const code = await dispatchCli(["node", "dist/index.js", "search", "anything"], a);
+    const code = await dispatchCli(["node", "dist/index.js", "search", "anything", ...(format === "json" ? ["--json"] : [])], a);
     expect(code).toBe(2);
+    expect(fail).toHaveBeenCalledOnce();
     expect(a.err).toEqual(["simulated: unexpected failure\n"]);
     expect(a.err.join("")).not.toMatch(/\n\s+at\s/); // a Node stack trace's own line shape
     expect(a.out).toEqual([]);

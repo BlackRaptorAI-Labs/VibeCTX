@@ -6,20 +6,18 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 /**
- * PAR-856: `docs/decisions.md`'s D-80 went stale for two days (2026-09-18 to
- * 2026-09-20) by naming a `vite` version one bump behind the entry's own later, correct text.
- * The lesson generalizes: any hand-typed number that a later change can silently outrun needs
- * either a re-derivation instruction (D-80's own fix) or a test that fails when the two drift
- * apart. README.md carries two such numbers this test guards:
+ * Any hand-typed number that a later change can silently outrun needs either a
+ * re-derivation instruction or a test that fails when the two drift apart. README.md
+ * carries two such numbers this test guards:
  *
  *   1. The "On pinning" blockquote's `git checkout v<version>` example — it names
- *      `v<package.json version>` (PAR-1037, final audit L-17: comparing it only with the last
- *      tag made the release commit fail once tagged unless the README moved in that same
- *      commit, and it could not move before the tag existed). On a tagged commit it must
+ *      `v<package.json version>` (comparing it only with the last tag would make the release
+ *      commit fail once tagged unless the README moved in that same commit, and it could not
+ *      move before the tag existed). On a tagged commit it must
  *      equal that tag, and it never names a version older than the last reachable tag.
  *   2. The Install section's literal `engines.node` range string — it must match
- *      `package.json`'s own `engines.node` exactly, so a future bump (like the one D-80
- *      documents) cannot leave the README quoting an outdated range.
+ *      `package.json`'s own `engines.node` exactly, so a future bump cannot leave the README
+ *      quoting an outdated range.
  *
  * CI fetches full Git history and tags (`fetch-depth: 0` in `.github/workflows/ci.yml`), so a
  * missing reachable tag there is a failure. A local shallow clone may still skip with a stated
@@ -56,7 +54,7 @@ function pinIn(readme: string): string | undefined {
   return readme.match(/> \*\*On pinning:\*\*[\s\S]*?(?=\n## )/)?.[0].match(/`git checkout (v[0-9][^`]*)`/)?.[1];
 }
 
-/** The L-17 tagged-commit check: a `vX.Y.Z` tag on HEAD that the README pin does not name. */
+/** The tagged-commit check: a `vX.Y.Z` tag on HEAD that the README pin does not name. */
 function pinMismatchAtHead(dir: string): { pin: string | undefined; tag: string } | undefined {
   // Read-only: lists the tags on HEAD of the repository at `dir`; never creates or moves one.
   const tags = execFileSync("git", ["tag", "--points-at", "HEAD"], { cwd: dir, encoding: "utf8", env: dir === repoRoot() ? process.env : isolatedGitEnv(dir) })
@@ -98,16 +96,16 @@ describe("README's release-pinning instructions stay consistent with the repo", 
     return tagMatch![1]!;
   };
 
-  it("PAR-1037 (L-17): names v<package.json version> in the 'On pinning' blockquote", () => {
+  it("names v<package.json version> in the 'On pinning' blockquote", () => {
     const pkg = JSON.parse(readRepoFile("package.json")) as { version: string };
     expect(pinnedTag()).toBe(`v${pkg.version}`);
   });
 
-  it("PAR-1037 (L-17): on a tagged commit, the blockquote names that tag", () => {
+  it("on a tagged commit, the blockquote names that tag", () => {
     expect(pinMismatchAtHead(repoRoot())).toBeUndefined();
   });
 
-  it("PAR-1037 (L-17, decision 19): the tagged-commit check fails on a wrong pin and passes on the right one, in a throwaway tagged repository", () => {
+  it("the tagged-commit check fails on a wrong pin and passes on the right one, in a throwaway tagged repository", () => {
     const realTagsBefore = realTagRefs();
     const dir = mkdtempSync(join(tmpdir(), "vibectx-tagged-fixture-"));
     try {
@@ -147,9 +145,8 @@ describe("README's release-pinning instructions stay consistent with the repo", 
     const enginesNode = pkg.engines?.node;
     expect(enginesNode, "package.json must declare engines.node").toBeTruthy();
     const readme = readRepoFile("README.md");
-    // Scoped to the Install section specifically (round-3 review: an earlier version of this
-    // test scanned the whole README while its own failure message claimed to check only the
-    // Install section) — everything between the "## Install" and "## Quickstart" headings.
+    // Scoped to the Install section specifically, so the scan matches what the failure
+    // message claims to check — everything between the "## Install" and "## Quickstart" headings.
     const installSection = readme.match(/^## Install\n[\s\S]*?(?=\n## Quickstart)/m);
     expect(installSection, "README must have an '## Install' section followed by '## Quickstart'").not.toBeNull();
     // The Install section states the range in bold backticks, e.g. **`^20.19.0 || ^22.12.0 ||

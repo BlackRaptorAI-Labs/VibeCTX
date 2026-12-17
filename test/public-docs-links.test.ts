@@ -9,7 +9,7 @@ const tracked = (): string[] => execFileSync("git", ["ls-files", "-z"], { cwd: r
   .split("\0").filter(Boolean);
 const read = (path: string): string => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
 const citedPaths = (paths: string[]): string[] => paths.filter((path) =>
-  /^(src\/|test\/|docs\/|scripts\/|\.github\/|README\.md$|CONTRIBUTING\.md$|RELEASING\.md$)/.test(path));
+  /^(src\/|test\/|docs\/|scripts\/|\.github\/|internal\/|README\.md$|CONTRIBUTING\.md$)/.test(path));
 
 function proseLines(markdown: string): string[] {
   let fence: { marker: string; size: number } | undefined;
@@ -58,7 +58,7 @@ describe("public documentation references", () => {
   });
 
   it("resolves anchors into the two public decision and limitation documents", () => {
-    const targets = ["docs/decisions.md", "docs/known-limitations.md"];
+    const targets = ["docs/known-limitations.md"];
     const ids = new Map(targets.map((path) => [path, anchorIds(read(path))]));
     const missing: string[] = [];
     for (const path of tracked().filter((name) => name.endsWith(".md"))) {
@@ -75,46 +75,6 @@ describe("public documentation references", () => {
       }
     }
     expect(missing).toEqual([]);
-  });
-
-  it("resolves every decision citation to a decision heading or bold lead", () => {
-    const entries = new Set([...read("docs/decisions.md").matchAll(/(?:^## D-|\*\*D-)(\d{2,}[a-z]?)/gm)]
-      .map((match) => `D-${match[1]}`));
-    const missing = new Set<string>();
-    for (const path of citedPaths(tracked())) {
-      for (const line of read(path).split(/\r?\n/)) {
-        // This exact header declares the next unused number; it is not a citation.
-        if (path === "docs/decisions.md" && /^Numbering continues at D-\d{2,}\.$/.test(line)) continue;
-        for (const match of line.matchAll(/\bD-\d{2,}[a-z]?\b/g)) {
-          if (!entries.has(match[0])) missing.add(match[0]);
-        }
-      }
-    }
-    expect([...missing].sort()).toEqual([]);
-  });
-
-  it("does not cite an unpublished decision stub from source or tests", () => {
-    const stubs = new Set<string>();
-    let heading: string | undefined;
-    for (const line of read("docs/decisions.md").split(/\r?\n/)) {
-      heading = line.match(/^## (D-\d{2,}[a-z]?)\b/)?.[1] ?? heading;
-      const row = line.match(/^\| \*\*(D-\d{2,}[a-z]?)\*\* \|/);
-      const lead = line.match(/^- \*\*(D-\d{2,}[a-z]?)\*\*/);
-      const stub = "Internal development-process decision; not published.";
-      if ((row || lead) ? line.includes(stub) : line.trim() === stub) {
-        const id = row?.[1] ?? lead?.[1] ?? heading;
-        if (id) stubs.add(id);
-      }
-    }
-    const citations: string[] = [];
-    for (const path of tracked().filter((name) => /^(src|test|scripts)\//.test(name))) {
-      for (const [index, line] of read(path).split(/\r?\n/).entries()) {
-        for (const match of line.matchAll(/\bD-\d{2,}[a-z]?\b/g)) {
-          if (stubs.has(match[0])) citations.push(`${path}:${index + 1} -> ${match[0]}`);
-        }
-      }
-    }
-    expect(citations).toEqual([]);
   });
 
   it("resolves every two-digit limitation citation to a register row", () => {

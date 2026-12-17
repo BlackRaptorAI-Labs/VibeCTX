@@ -12,8 +12,8 @@ import { recordActivity, activityLogPath } from "../src/activity-log.js";
 import type { LibraryEntry } from "../src/registry.js";
 
 /**
- * PAR-805 — permission consistency across every site that may create the cache root, and the
- * file-mode half (F-7) of the same finding. Nothing here is mocked: every write is a real file
+ * Permission consistency across every site that may create the cache root, and the
+ * file mode of every artifact written under it. Nothing here is mocked: every write is a real file
  * under a real temporary cache root, and every mode assertion reads it back with `lstatSync`
  * (never `statSync`, so a symlink would answer with ITS OWN mode, not the target's — not the
  * concern this file tests, but the same discipline this whole cache layer holds elsewhere).
@@ -68,12 +68,11 @@ const mode = (p: string) => lstatSync(p).mode & 0o777;
 
 const URL_ = "https://react.dev/llms.txt";
 
-/** Each of the SIX sites PAR-805 identified that may create the cache root — a bare `mkdirSync`
- *  under `cacheRoot()` with no `mode`, before this item, except `activity-log.ts` (already
- *  `0o700`, but not yet routed through the shared `ensureCacheRoot`). `touchCache` is
+/** Each of the SIX sites that may create the cache root, all routed through the shared
+ *  `ensureCacheRoot` so none can fall back to a bare `mkdirSync` with no `mode`. `touchCache` is
  *  deliberately NOT one of these six: it never creates a directory (it only rewrites an
- *  EXISTING `.meta.json`), so it has no `ensureCacheRoot` call of its own — its contribution to
- *  this item is the FILE-mode fix on its own `writeAtomic` call, tested separately below. */
+ *  EXISTING `.meta.json`), so it has no `ensureCacheRoot` call of its own — what matters there
+ *  is the FILE mode on its own `writeAtomic` call, tested separately below. */
 const rootCreators: Record<string, () => void> = {
   "cache.ts writeCache": () => {
     writeCache("react", URL_, "# React");
@@ -95,7 +94,7 @@ const rootCreators: Record<string, () => void> = {
   },
 };
 
-describe("PAR-805 — creation-order independence: whichever of the six sites creates the cache root first, it ends at 0700 (mutation target: ensureCacheRoot's mode argument)", () => {
+describe("creation-order independence: whichever of the six sites creates the cache root first, it ends at 0700 (mutation target: ensureCacheRoot's mode argument)", () => {
   for (const [label, run] of Object.entries(rootCreators)) {
     it(`${label} creates a fresh, not-yet-existing root at 0700`, () => {
       const freshParent = mkdtempSync(join(tmpdir(), "vibectx-order-"));
@@ -115,10 +114,10 @@ describe("PAR-805 — creation-order independence: whichever of the six sites cr
   }
 });
 
-describe("PAR-805 — umask independence: a permissive umask cannot loosen what ensureCacheRoot/writeAtomic create", () => {
+describe("umask independence: a permissive umask cannot loosen what ensureCacheRoot/writeAtomic create", () => {
   it("root, library directory, .md and .meta.json are all still exactly 0700/0600 under umask 0", () => {
-    // umask 0 is the WORST case for the pre-PAR-805 bug: a bare mkdirSync/writeFileSync with no
-    // explicit mode would have produced 0777/0666 here, not merely "looser than ideal" — the
+    // umask 0 is the WORST case for a missing mode: a bare mkdirSync/writeFileSync with no
+    // explicit mode would produce 0777/0666 here, not merely "looser than ideal" — the
     // most permissive possible outward proof that the explicit `mode` option, not an
     // accommodating ambient CI umask, is what makes this pass.
     const oldUmask = process.umask(0);
@@ -146,7 +145,7 @@ describe("PAR-805 — umask independence: a permissive umask cannot loosen what 
   });
 });
 
-describe("PAR-805 — per-artifact mode, one assertion per artifact (the issue's own warning: 'a single spot-check is what let this drift')", () => {
+describe("per-artifact mode, one assertion per artifact (a single spot-check is what lets modes drift)", () => {
   it("cache root: 0700 (a FRESH root, not this file's own mkdtempSync fixture — that directory is already 0700 by Node's own default, which would let this pass even with the mode argument removed, exactly the confound test/activity-log.test.ts's own comment warns about)", () => {
     const freshParent = mkdtempSync(join(tmpdir(), "vibectx-artifact-"));
     const freshRoot = join(freshParent, "not-created-yet");
@@ -195,7 +194,7 @@ describe("PAR-805 — per-artifact mode, one assertion per artifact (the issue's
     expect(mode(projectRecordPath(project))).toBe(0o600);
   });
 
-  it("activity.json: 0600 (already required by PAR-791; now also routed through ensureCacheRoot for the directory)", () => {
+  it("activity.json: 0600 (and its directory is routed through ensureCacheRoot)", () => {
     recordActivity({ tool: "get_docs", outcome: "matched" });
     expect(mode(activityLogPath())).toBe(0o600);
   });
@@ -205,13 +204,13 @@ describe("PAR-805 — per-artifact mode, one assertion per artifact (the issue's
     expect(mode(resolvedStorePath())).toBe(0o600);
   });
 
-  it("doctor.json: 0600 (mutation target: saveDoctorVerdicts's writeAtomic mode — the sixth site, found by grep, not named in the original issue text)", () => {
+  it("doctor.json: 0600 (mutation target: saveDoctorVerdicts's writeAtomic mode — the sixth site)", () => {
     saveDoctorVerdicts([verdict()]);
     expect(mode(doctorStorePath())).toBe(0o600);
   });
 });
 
-describe("PAR-805 — a pre-existing, looser-than-0700 cache root is disclosed, never tightened or refused (mutation target: ensureCacheRoot's pre-existing-mode warning)", () => {
+describe("a pre-existing, looser-than-0700 cache root is disclosed, never tightened or refused (mutation target: ensureCacheRoot's pre-existing-mode warning)", () => {
   it("mode is left exactly as it was, exactly one warning names the actual mode, and a second call in the same process says nothing more", () => {
     mkdirSync(dir, { recursive: true });
     chmodSync(dir, 0o777); // deterministic regardless of the running process's own umask
@@ -264,14 +263,12 @@ describe("PAR-805 — a pre-existing, looser-than-0700 cache root is disclosed, 
   });
 
   /**
-   * A real gap this file's own review caught (not merely a hypothetical): `writeProjectRecord`
-   * calls `ensureCacheRoot` on `join(cacheRoot(), "projects")`, never on the root itself — the
-   * IDENTICAL shape `writeCache`'s own per-library-directory call has, and the identical bug an
-   * earlier version of THAT fix had (see `writeCache`'s own comment). VERIFIED directly (a
-   * standalone script against the built package) before fixing: a root pre-existing at 0777
-   * produced ZERO warnings through `writeProjectRecord` alone, with `writeCache`'s own two-call
-   * fix already in place — the two call sites are independent, and fixing one does not fix the
-   * other.
+   * `writeProjectRecord` needs its own root check: its subdirectory call is on
+   * `join(cacheRoot(), "projects")`, never on the root itself — the IDENTICAL shape
+   * `writeCache`'s own per-library-directory call has (see `writeCache`'s own comment). Without a
+   * separate call on the root, a root pre-existing at 0777 produces ZERO warnings through
+   * `writeProjectRecord` alone, even with `writeCache`'s two-call shape in place — the two call
+   * sites are independent, and fixing one does not fix the other.
    */
   it("writeProjectRecord ALSO warns about a pre-existing looser root, not only writeCache (mutation target: project-store.ts's own two ensureCacheRoot calls)", () => {
     mkdirSync(dir, { recursive: true });
@@ -288,15 +285,11 @@ describe("PAR-805 — a pre-existing, looser-than-0700 cache root is disclosed, 
   });
 
   /**
-   * PAR-859 — supersedes this test's own PAR-805-era version, which pinned that `ensureCacheRoot`
-   * said NOTHING about a symlinked root, deferring the whole question to a not-yet-started
-   * PAR-859. code-reviewer/security-architect, PAR-805 review round, found the underlying bug an
-   * earlier version of this function had: `lstat` on a symlink reports the LINK's own mode (an
-   * ordinary default, e.g. 0755), never the target's, so a symlinked root used to be compared
-   * against 0700 as if that number meant anything, then told to `chmod` a path that `chmod` would
-   * silently retarget through the link, never fixing what was actually wrong. PAR-859 closes the
-   * question that finding deferred: `ensureCacheRoot` now refuses a symlinked `dir` outright,
-   * BEFORE it ever reaches that mode comparison — one warning naming it a symlink, `false`
+   * `lstat` on a symlink reports the LINK's own mode (an ordinary default, e.g. 0755), never the
+   * target's, so comparing a symlinked root against 0700 would mean nothing, and telling the user
+   * to `chmod` it would silently retarget through the link, never fixing what was actually wrong.
+   * So `ensureCacheRoot` refuses a symlinked `dir` outright, BEFORE it ever reaches that mode
+   * comparison — one warning naming it a symlink, `false`
    * returned, no `mkdirSync` attempted, no crash.
    */
   it("a SYMLINKED root is refused by ensureCacheRoot itself — one symlink warning, false returned, no mode diagnosis, no crash (mutation target: the isSymlinkAt(dir) check)", () => {
@@ -309,7 +302,7 @@ describe("PAR-805 — a pre-existing, looser-than-0700 cache root is disclosed, 
       resetCacheRootState();
       const said: string[] = [];
 
-      // writeCache's own PAR-786 symlink check refuses the write before ever reaching
+      // writeCache's own symlink check refuses the write before ever reaching
       // ensureCacheRoot — so it cannot, on its own, prove ensureCacheRoot itself refuses a
       // symlink. Calling ensureCacheRoot directly is the only way to isolate this guard.
       let result: boolean | undefined;
@@ -339,11 +332,11 @@ describe("PAR-805 — a pre-existing, looser-than-0700 cache root is disclosed, 
   });
 
   /**
-   * code-reviewer, PAR-805 review round — asserted through a call site OTHER than `writeCache`
+   * Asserted through a call site OTHER than `writeCache`
    * on purpose: `writeCache`'s own default `warn` is `toStderr`, which already appends a
    * newline correctly, so a test only through `writeCache` cannot tell "ensureCacheRoot's
    * message is newline-terminated" apart from "toStderr always was". `saveResolvedEntry`'s own
-   * default `warn` (`process.stderr.write(m)`, no newline) is exactly the shape that used to
+   * default `warn` (`process.stderr.write(m)`, no newline) is exactly the shape that would
    * run this message into whatever the process wrote to stderr next.
    */
   it("the loose-root warning ends in a newline even through a call site whose own default warn does not append one (saveResolvedEntry)", () => {
@@ -359,22 +352,21 @@ describe("PAR-805 — a pre-existing, looser-than-0700 cache root is disclosed, 
 });
 
 /**
- * code-reviewer (Phase 1b review round) — corrected: this describe block's title originally
- * credited all six cases to the same mutation target, `ensureCacheRoot`'s `isSymlinkAt(dir)`
- * check. That is true for five of the six (`resolved-store.ts`, `search-index.ts`,
+ * Not all six cases exercise the same mutation target, `ensureCacheRoot`'s `isSymlinkAt(dir)`
+ * check. It is the target for five of the six (`resolved-store.ts`, `search-index.ts`,
  * `project-store.ts`, `doctor-store.ts`, `activity-log.ts`) but NOT for `cache.ts`'s own
  * `writeCache` — confirmed both by reasoning (`writeCache`'s own `existsAsNonDirectory` check on
- * the root, D-83/PAR-786, runs and refuses BEFORE `ensureCacheRoot` is ever reached) and by this
+ * the root runs and refuses BEFORE `ensureCacheRoot` is ever reached) and by this
  * suite's own stderr output, which shows `writeCache`'s distinct refusal wording ("refusing to
  * cache into... it is a symlink or another non-directory"), never `ensureCacheRoot`'s ("refusing
  * to use... it is a symlink"). The `writeCache` case below is therefore a REGRESSION GUARD on the
- * OLDER, already-shipped D-83 control, not evidence for the NEW PAR-859 mutation target — kept in
- * this same sweep for completeness (all six writers, one loop), not because it exercises the new
- * check.
+ * OLDER `existsAsNonDirectory` control, not evidence for the `isSymlinkAt(dir)` target — kept in
+ * this same sweep for completeness (all six writers, one loop), not because it exercises the
+ * `ensureCacheRoot` check.
  */
-describe("PAR-859 — every one of the six write sites refuses a symlinked cache root, writing nothing through it (mutation target for five of six: ensureCacheRoot's isSymlinkAt(dir) check; writeCache is a regression guard on its own, older D-83/PAR-786 check — see this block's own comment)", () => {
+describe("every one of the six write sites refuses a symlinked cache root, writing nothing through it (mutation target for five of six: ensureCacheRoot's isSymlinkAt(dir) check; writeCache is a regression guard on its own, older existsAsNonDirectory check — see this block's own comment)", () => {
   for (const [label, run] of Object.entries(rootCreators)) {
-    const note = label.startsWith("cache.ts writeCache") ? " (regression guard on writeCache's own D-83/PAR-786 check, not the new PAR-859 one — see this describe block's comment)" : "";
+    const note = label.startsWith("cache.ts writeCache") ? " (regression guard on writeCache's own existsAsNonDirectory check, not the ensureCacheRoot one — see this describe block's comment)" : "";
     it(`${label} refuses a symlinked root — no throw, nothing written through the link${note}`, () => {
       const target = mkdtempSync(join(tmpdir(), "vibectx-write-symlink-target-"));
       const parent = mkdtempSync(join(tmpdir(), "vibectx-write-symlink-parent-"));
@@ -384,9 +376,9 @@ describe("PAR-859 — every one of the six write sites refuses a symlinked cache
       resetCacheRootState();
       resetSearchIndexMemo();
       try {
-        // None of the six writers throw on a refused root: `writeCache`'s own PAR-786 checks
+        // None of the six writers throw on a refused root: `writeCache`'s own symlink checks
         // return a fallback timestamp; every other writer here returns `false` (or, for
-        // `recordActivity`, is `void` and swallows everything, D-13).
+        // `recordActivity`, is `void` and swallows everything).
         expect(() => run()).not.toThrow();
         expect(lstatSync(linked).isSymbolicLink()).toBe(true); // the link itself is untouched
         expect(readdirSync(target)).toEqual([]); // nothing was created through the link at all
@@ -401,7 +393,7 @@ describe("PAR-859 — every one of the six write sites refuses a symlinked cache
   }
 });
 
-describe('PAR-860 — writeCache\'s own two direct writeFileSync calls (contentTmp/metaTmp) each independently refuse a pre-planted symlink at their own predictable temp path (flag: "wx")', () => {
+describe('writeCache\'s own two direct writeFileSync calls (contentTmp/metaTmp) each independently refuse a pre-planted symlink at their own predictable temp path (flag: "wx")', () => {
   it("contentTmp: refuses, throws, and touches neither the real target path nor the symlink's own target", () => {
     const elsewhere = join(dir, "elsewhere.md");
     writeFileSync(elsewhere, "ORIGINAL ELSEWHERE CONTENT", "utf8");
@@ -432,14 +424,10 @@ describe('PAR-860 — writeCache\'s own two direct writeFileSync calls (contentT
    * path here, so its `writeFileSync` succeeds — but `writeCache` writes BOTH temp files before
    * renaming EITHER one (see its own body: two `writeFileSync` calls, then two `renameSync`
    * calls), so `contentTmp`'s own RENAME never runs either — `metaTmp`'s write throws first,
-   * jumping straight to the `catch` block. CORRECTED (code-reviewer, Phase 1b review round,
-   * verified with an executed probe): an earlier version of this test's title and inline comment
-   * claimed `contentTmp`'s write AND rename both succeeded, inventing a "content persisted with no
-   * meta" hazard that cannot occur on this code path — the rename step is never reached for
-   * either file. What this test actually proves is narrower and correct: `metaTmp`'s `flag: "wx"`
-   * refuses independently of `contentTmp`'s own outcome — a mutation that removed only `metaTmp`'s
-   * flag was FOUND, during this item's own mutation-check pass, to make no other test in the suite
-   * fail before this one was added.
+   * jumping straight to the `catch` block. There is no "content persisted with no meta" hazard
+   * on this code path — the rename step is never reached for either file. What this test proves
+   * is narrower: `metaTmp`'s `flag: "wx"` refuses independently of `contentTmp`'s own outcome — a
+   * mutation that removes only `metaTmp`'s flag makes no other test in the suite fail.
    */
   it("metaTmp: refuses independently, even though contentTmp's own write succeeds first (its rename never runs either, since writeCache renames only after BOTH writes succeed)", () => {
     const elsewhere = join(dir, "elsewhere.json");
@@ -457,8 +445,7 @@ describe('PAR-860 — writeCache\'s own two direct writeFileSync calls (contentT
 
       expect(() => writeCache("react", URL_, "# React")).toThrow();
 
-      // Neither file was ever renamed into place — the assertion an earlier version of this
-      // test's own wrong comment would have caught, had it been here from the start.
+      // Neither file was ever renamed into place.
       expect(existsSync(contentPath)).toBe(false);
       expect(existsSync(metaPath)).toBe(false);
       expect(existsSync(predictedMetaTmp)).toBe(false); // the symlink itself was removed by cleanup
@@ -469,7 +456,7 @@ describe('PAR-860 — writeCache\'s own two direct writeFileSync calls (contentT
   });
 });
 
-describe("PAR-862 — a recursive whole-cache-tree invariant: every directory 0700, every file 0600, after all six writers run", () => {
+describe("a recursive whole-cache-tree invariant: every directory 0700, every file 0600, after all six writers run", () => {
   /**
    * Deliberately NOT per-artifact name-matching (contrast the "per-artifact mode" describe block
    * above, which checks specific, already-known paths) — this walks EVERYTHING `readdirSync`

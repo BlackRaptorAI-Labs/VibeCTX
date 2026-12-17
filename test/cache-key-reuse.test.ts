@@ -11,7 +11,7 @@ vi.mock("node:crypto", async (importOriginal) => {
 let owned: string | undefined;
 afterEach(() => { vi.unstubAllEnvs(); vi.clearAllMocks(); if (owned) rmSync(owned, { recursive: true, force: true }); owned = undefined; });
 
-it("PAR-1043: repeated exact cache keys reuse their digests while every body is still read and verified", async () => {
+it("repeated exact cache keys reuse their digests while every body is still read and verified", async () => {
   vi.resetModules();
   const cache = await import("../src/cache.js");
   const meta = await import("../src/cache-meta.js");
@@ -32,7 +32,7 @@ it("PAR-1043: repeated exact cache keys reuse their digests while every body is 
   expect(cache.readCache("keyfixture", url, 168)).toBeUndefined();
 });
 
-it("PAR-1043: reused key digests retain native full-strength raw-input identity and filename suffixes", async () => {
+it("reused key digests retain native full-strength raw-input identity and filename suffixes", async () => {
   vi.resetModules();
   const meta = await import("../src/cache-meta.js");
   const native = await vi.importActual<typeof import("node:crypto")>("node:crypto");
@@ -47,7 +47,7 @@ it("PAR-1043: reused key digests retain native full-strength raw-input identity 
   }
 });
 
-it("PAR-1043: immutable key reuse is bounded and never retains an oversized input", async () => {
+it("immutable key reuse is bounded and never retains an oversized input", async () => {
   vi.resetModules();
   const meta = await import("../src/cache-meta.js");
   const { MAX_REMOTE_URL_LENGTH } = await import("../src/link-policy.js");

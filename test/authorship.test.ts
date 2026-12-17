@@ -5,7 +5,7 @@ function repoFile(name: string): string {
   return readFileSync(new URL(`../${name}`, import.meta.url), "utf8");
 }
 
-describe("C7 authorship attribution", () => {
+describe("authorship attribution", () => {
   it("README byline links the BlackRaptorAI handle", () => {
     const byline = repoFile("README.md").match(/^By .+$/m)?.[0];
     expect(byline).toContain("Tom Hanks");
